@@ -41,7 +41,7 @@ per accendere il chip e leggere i clock. È l'uso previsto dalla regola 2.
 |---|---|---|---|
 | Pi Zero 2 W | BCM43430B0 | `BCM43430B0.hcd` | verificato |
 | Pi 3B | famiglia BCM43430 | probabilmente `BCM43430A1.hcd` | da verificare |
-| Pi 3A+ | ? | ? | da verificare |
+| Pi 3A+ | CYW43455 (= BCM4345C0) | `BCM4345C0.hcd` | dal device tree mainline; **scheda di prova** |
 | Pi 3B+ | BCM4345C0 | `BCM4345C0.hcd` | verificato |
 | Pi 4B | BCM4345C0 | `BCM4345C0.hcd` | molto probabile |
 | CM4 wireless | come Pi 4 | come Pi 4 | i CM4 senza wireless non hanno BT |
@@ -62,7 +62,14 @@ BoingTooth non lo ridistribuisce: l'utente lo copia in `DEVS:Firmware/BoingTooth
   30–33 né sulla mini-UART. Il log di debug esce in bit-bang su GPIO 5/27. La UART0 è quindi libera.
 - **Accensione (BT_REG_ON):** su 3B+, 4B e CM4 è il pin 0 dell'espansore GPIO del firmware VideoCore,
   pilotato via mailbox: `MB_SetGPIOState(128 + 0, 1)`. Il pin 1 è WL_ON (Wi-Fi): non va toccato.
-  Su Zero 2 W, 3B e 3A+ il meccanismo è da verificare.
+  Su Zero 2 W e 3B il meccanismo è da verificare.
+  **Pi 3A+:** il device tree mainline (`bcm2837-rpi-3-a-plus.dts`) dice che BT_REG_ON e WL_REG_ON
+  sono collegati **a un'unica linea** dell'espansore, chiamata `BT_WL_ON` (pin 1). Il device tree
+  di Raspberry Pi per la 3B+ invece li separa (pin 0 = BT_ON, pin 1 = WL_ON). Quindi:
+  - il pin non va scritto fisso nel codice: si legge `shutdown-gpios` del nodo `bluetooth` dal
+    device tree passato dal firmware (`devicetree.resource`); se manca, si usa una tabella per modello;
+  - dove la linea è condivisa, BoingTooth non deve mai spegnerla: se è già alta (perché
+    `WiFiPi.device` ha acceso il Wi-Fi), non la tocca; spegnerla resetterebbe anche il Wi-Fi.
 - **Clock LPO a 32,768 kHz:** secondo i device tree arriva da GPIO 43 in funzione GPCLK2. Da
   verificare se il firmware lo configura già all'avvio o se dobbiamo farlo noi.
 - **Clock della UART:** si legge con `MB_GetClockRate(2)`. A 3 MHz di base non si arriva a 3 Mbaud;
@@ -192,6 +199,38 @@ M8 va misurato quanto baud regge la UART e se il DMA del Pi è utilizzabile (ved
 
 M1–M2 sono i passi a rischio: confermano o smentiscono l'intero approccio hardware.
 
+## 6bis. Compatibilità con tutti i modelli e banco di prova
+
+Obiettivo: un solo `boingtooth.device` che funziona su tutti i Pi con Bluetooth usati con PiStorm
+(Zero 2 W, 3B, 3A+, 3B+, 4B, CM4 wireless). Unica scheda di prova disponibile: **Pi 3A+**.
+
+Regole di progetto per non legarsi alla 3A+:
+
+1. **Niente scritto fisso:** base delle periferiche, nodo UART, pin di accensione e numero di
+   interrupt si leggono dal device tree. Valori di riserva in una tabella per modello, isolata in un file.
+2. **Il chip si riconosce da sé:** dopo il reset si legge `HCI_Read_Local_Version` e si sceglie il
+   `.hcd`. Mai dedurre il chip dal modello di Pi.
+3. **Polling come percorso base:** la 3A+ (BCM2837) non ha il GIC, quindi tutto deve funzionare senza
+   interrupt. Gli interrupt di Pi 4 sono un'aggiunta facoltativa, attivata solo se `gic400.library` c'è.
+4. **Differenze Pi 3 / Pi 4 in un solo punto:** pull dei GPIO (`GPPUD` contro
+   `GPIO_PUP_PDN_CNTRL_REGn`) e clock della UART, dietro due funzioni.
+5. **Log diagnostico:** un comando `BoingTooth INFO` stampa modello, chip, versione del firmware,
+   pin usati e baud. Serve a chi prova su altri modelli per mandare segnalazioni utili.
+
+Cosa significa provare solo sulla 3A+:
+
+| Modello | Stato atteso |
+|---|---|
+| Pi 3A+ | provato da noi |
+| Pi 3B+ | stesso chip e stesso SoC: rischio basso (cambia solo il pin di accensione) |
+| Pi 3B, Zero 2 W | chip diverso (famiglia 43430): rischio medio, servono tester |
+| Pi 4B, CM4 | SoC diverso (BCM2711): rischio medio, servono tester |
+
+I modelli non provati vanno dichiarati "non testati" nel README finché qualcuno non li conferma.
+
+Per l'audio (M8) la 3A+ è il caso peggiore: niente interrupt, quindi il DMA del Pi diventa
+probabilmente necessario. Se funziona lì, funziona ovunque.
+
 ## 7. Da verificare sull'hardware prima di M1
 
 1. Il tag mailbox `0x00038041` con il pin 128 accende davvero il Bluetooth? La wiki del firmware lo
@@ -200,7 +239,8 @@ M1–M2 sono i passi a rischio: confermano o smentiscono l'intero approccio hard
 3. Il PiStorm usa in qualche modo i GPIO 30–33? (Sono interni alla scheda, quindi non dovrebbe; manca lo schema.)
 4. L'accesso ai registri delle periferiche dalla mappatura cached di Emu68 è affidabile per la UART?
    (Funziona per SDHC e Wi-Fi; per sicurezza: polling dei flag di stato e niente accessi combinati.)
-5. Su Zero 2 W, Pi 3B e 3A+: come si accende il chip BT e quale `.hcd` usa.
+5. Sulla 3A+: quale pin dell'espansore accende il chip con il device tree che il firmware passa
+   davvero a Emu68 (0 o 1), e se è condiviso con il Wi-Fi. Su Zero 2 W e 3B: come si accende e quale `.hcd` usa.
 6. Coesistenza con `WiFiPi.device` (stesso chip combo, alimentazioni separate): Wi-Fi e BT insieme.
 7. Testo della EULA del firmware Cypress.
 
