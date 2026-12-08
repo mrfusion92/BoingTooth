@@ -21,6 +21,13 @@ no EL2, no core changes. It talks only to real Raspberry Pi hardware (PL011 UART
 and to existing Emu68-tools components (`mailbox.resource`, `devicetree.resource`,
 `gic400.library`). Never read or reuse code from aga-storm or RGB2RTG.
 
+## Language and style
+
+Everything is in English: code, comments, documentation. The project is written to be proposed to
+Emu68-tools: use its toolchain (Bebbo m68k-amigaos-gcc, `amigadev/crosstools` CI), its CMake layout
+and its style. License: GPL-2.0-or-later. Minimum OS: AmigaOS 3.1. The decisions are in
+`docs/STUDY.md` §2; do not change them without the user.
+
 ## Testing
 
 The only test board available is a Raspberry Pi 3A+. Code must work on every Pi model with
