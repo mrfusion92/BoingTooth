@@ -168,9 +168,19 @@ uscita AHI, Workbench) e giochi che hanno l'opzione AHI.
 - Il FIFO del PL011 è di 32 byte: a 921600 baud si svuota in ~0,35 ms. Riempirlo leggendo a
   intervalli, come basta per l'HID, qui consumerebbe molta CPU. Opzioni:
   1. **Pi 4 / CM4:** interrupt di FIFO in trasmissione tramite `gic400.library`.
-  2. **DMA del Pi:** il controller DMA del SoC può alimentare la UART da solo (DREQ del PL011). È
-     hardware reale programmato dal 68k, quindi ammesso dalla regola 5; da verificare che il canale
-     DMA scelto non sia già usato da Emu68 o dal firmware.
+  2. **DMA del Pi:** il controller DMA del SoC può alimentare la UART da solo. È hardware reale
+     programmato dal 68k, quindi ammesso dalla regola 5. C'è su tutti i modelli, 3A+ compresa
+     (BCM2837, stesso controller del BCM2835):
+     - 16 canali a 0x7E007000 (CPU: base periferiche + 0x7000); 0–6 completi, 7–14 "lite" (bastano per la UART);
+     - richieste DMA del PL011: **DREQ 12 = TX**, **DREQ 14 = RX**; si abilitano nel registro `DMACR` del PL011;
+     - canali lasciati liberi dal firmware: maschera `brcm,dma-channel-mask = 0x7f35` nel device tree
+       (canali 0, 2, 4, 5, 8–14); si legge a runtime dal nodo `dma`;
+     - Emu68 non usa il DMA (nessun riferimento nel sorgente); `sdhost` in Linux usa DREQ 13, che a noi non serve;
+     - indirizzi: il DMA vede indirizzi di bus. Precedente in Emu68-tools: `unicam.resource` passa al
+       VideoCore `0xC0000000 | indirizzo` dei buffer 68k. I buffer vanno scaricati dalla cache prima
+       del trasferimento (`CachePreDMA`, come fa `mailbox.resource`);
+     - rischio: Linux su Pi non usa il DMA per la UART0 (nessun `dmas` sul nodo), quindi è un percorso
+       poco collaudato. Da provare presto sulla 3A+, prima di M8.
   3. **Pi 3 / Zero 2 W senza DMA:** solo bitrate SBC ridotti o un task dedicato ad alta priorità.
 - Wi-Fi e Bluetooth sono lo stesso chip: con `WiFiPi.device` attivo lo streaming può avere
   interruzioni. Da provare.
