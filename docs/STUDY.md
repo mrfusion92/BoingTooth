@@ -131,6 +131,48 @@ Strati, in ordine:
 - **Preferenze:** un programma per cercare, abbinare e dimenticare i dispositivi. Le link key vanno
   in `ENVARC:BoingTooth/`.
 
+## 5bis. Audio
+
+### Cosa si può fare e cosa no
+
+| Caso | Fattibile? | Perché |
+|---|---|---|
+| Audio di Paula (giochi, demo, tracker che scrivono sui registri) verso cuffie BT | **No** | Bisognerebbe catturare l'uscita di Paula: è emulazione hardware, esclusa dalla regola 3 ("audio from the Amiga over HDMI" è citato come conseguenza accettata). |
+| Programmi che suonano tramite **AHI** verso cuffie/casse BT | **Sì** | Un driver AHI `boingtooth.audio` è una scheda audio come le altre: codice 68k che parla con hardware reale (il chip BT). Non emula niente. |
+| Telefono → Amiga (l'Amiga fa da cassa BT, A2DP sink) | Sì, ma di nicchia | Si decodifica SBC sul 68k e si suona su Paula tramite AHI. |
+| Microfono / cuffie con microfono (HFP, SCO) | Dopo | Qualità bassa (8–16 kHz), utilità limitata su Amiga. |
+
+Il caso utile è il secondo: lettori MP3/MOD che usano AHI (HippoPlayer, AmigaAMP, Eagleplayer con
+uscita AHI, Workbench) e giochi che hanno l'opzione AHI.
+
+### Cosa serve
+
+- **Protocolli:** AVDTP (apertura dello stream e negoziazione del codec) e A2DP sopra L2CAP; AVRCP
+  per i tasti play/pausa/volume delle cuffie (opzionale). SDP per trovare il servizio.
+- **Codec:** SBC, obbligatorio per A2DP e l'unico necessario. L'encoder si scrive in C 68k; il costo
+  in CPU su Emu68 è da misurare, ma SBC è stato progettato per CPU molto più lente.
+- **Driver AHI:** `boingtooth.audio` in `DEVS:AHI/`, con modalità a 44,1 e 48 kHz stereo.
+
+### Il problema vero: la banda sulla UART
+
+- SBC ad alta qualità: circa 330 kbit/s, cioè ~45 KB/s con l'overhead L2CAP/ACL.
+- A 921600 baud la UART porta ~92 KB/s: ci sta, ma al 50% del carico. Meglio 2–3 Mbaud (richiede
+  di alzare il clock della UART via mailbox, da verificare).
+- Il FIFO del PL011 è di 32 byte: a 921600 baud si svuota in ~0,35 ms. Riempirlo leggendo a
+  intervalli, come basta per l'HID, qui consumerebbe molta CPU. Opzioni:
+  1. **Pi 4 / CM4:** interrupt di FIFO in trasmissione tramite `gic400.library`.
+  2. **DMA del Pi:** il controller DMA del SoC può alimentare la UART da solo (DREQ del PL011). È
+     hardware reale programmato dal 68k, quindi ammesso dalla regola 5; da verificare che il canale
+     DMA scelto non sia già usato da Emu68 o dal firmware.
+  3. **Pi 3 / Zero 2 W senza DMA:** solo bitrate SBC ridotti o un task dedicato ad alta priorità.
+- Wi-Fi e Bluetooth sono lo stesso chip: con `WiFiPi.device` attivo lo streaming può avere
+  interruzioni. Da provare.
+
+### Limiti da dichiarare agli utenti
+
+- Solo programmi che usano AHI. Niente audio di Paula, quindi niente demo e la maggior parte dei giochi.
+- Latenza tipica di A2DP: 150–250 ms. Va bene per la musica, non per giocare.
+
 ## 6. Tappe
 
 | # | Tappa | Fatto quando |
@@ -143,6 +185,10 @@ Strati, in ordine:
 | M5 | Mouse + pairing persistente | riconnessione automatica dopo il riavvio |
 | M6 | Gamepad | `ReadJoyPort` restituisce direzioni e pulsanti |
 | M7 | BLE / SPP | da decidere dopo M6 |
+| M8 | Audio verso cuffie BT | un lettore che usa AHI suona su cuffie Bluetooth tramite `boingtooth.audio` (A2DP + SBC) |
+
+M8 può partire subito dopo M5 (serve solo L2CAP, SDP e il pairing), in parallelo a M6–M7. Prima di
+M8 va misurato quanto baud regge la UART e se il DMA del Pi è utilizzabile (vedi 5bis).
 
 M1–M2 sono i passi a rischio: confermano o smentiscono l'intero approccio hardware.
 
