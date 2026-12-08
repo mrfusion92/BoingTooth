@@ -181,7 +181,7 @@ uscita AHI, Workbench) e giochi che hanno l'opzione AHI.
        VideoCore `0xC0000000 | indirizzo` dei buffer 68k. I buffer vanno scaricati dalla cache prima
        del trasferimento (`CachePreDMA`, come fa `mailbox.resource`);
      - rischio: Linux su Pi non usa il DMA per la UART0 (nessun `dmas` sul nodo), quindi è un percorso
-       poco collaudato. Da provare presto sulla 3A+, prima di M8.
+       poco collaudato. È la prova 3 del collaudo (F5); il driver ha comunque il ripiego in polling.
   3. **Ripiego se il DMA non funziona con la UART:** su Pi 3 / Zero 2 W (senza interrupt) solo
      bitrate SBC ridotti o un task dedicato ad alta priorità.
 - Wi-Fi e Bluetooth sono lo stesso chip: con `WiFiPi.device` attivo lo streaming può avere
@@ -192,24 +192,52 @@ uscita AHI, Workbench) e giochi che hanno l'opzione AHI.
 - Solo programmi che usano AHI. Niente audio di Paula, quindi niente demo e la maggior parte dei giochi.
 - Latenza tipica di A2DP: 150–250 ms. Va bene per la musica, non per giocare.
 
-## 6. Tappe
+## 6. Metodo di sviluppo e fasi
 
-| # | Tappa | Fatto quando |
-|---|---|---|
-| M0 | Ambiente di build | `boingtooth.device` vuoto compila con m68k-amigaos-gcc e si apre su Amiga |
-| M1 | UART + accensione | eco/loopback HCI: `HCI_Reset` riceve `Command Complete` |
-| M2 | Firmware caricato | `HCI_Read_Local_Version` dopo il patch riporta la nuova versione |
-| M3 | Inquiry | un tool CLI elenca indirizzi e nomi dei dispositivi vicini |
-| M4 | Primo HID | una tastiera BT (boot protocol, Just Works) scrive in una Shell |
-| M5 | Mouse + pairing persistente | riconnessione automatica dopo il riavvio |
-| M6 | Gamepad | `ReadJoyPort` restituisce direzioni e pulsanti |
-| M7 | BLE / SPP | da decidere dopo M6 |
-| M8 | Audio verso cuffie BT | un lettore che usa AHI suona su cuffie Bluetooth tramite `boingtooth.audio` (A2DP + SBC) |
+### Regola
 
-M8 può partire subito dopo M5 (serve solo L2CAP, SDP e il pairing), in parallelo a M6–M7. Prima di
-M8 va misurato quanto baud regge la UART e se il DMA del Pi è utilizzabile (vedi 5bis).
+BoingTooth **non** cresce per funzionalità aggiunte una alla volta. Si progetta tutto prima e ogni
+file, quando viene scritto, è già nella sua versione finale con tutte le funzionalità previste
+(HID, gamepad, BLE, seriale, audio, pairing, DMA, interrupt...). Un file già scritto si modifica
+solo per correggere errori emersi dai test, mai per aggiungere funzionalità di una fase successiva.
 
-M1–M2 sono i passi a rischio: confermano o smentiscono l'intero approccio hardware.
+Conseguenze:
+
+- Tutte le decisioni aperte vanno chiuse **prima** di scrivere il primo file di codice.
+- Le incognite hardware (pin di accensione, clock LPO, DMA sulla UART, interrupt) non si risolvono
+  aspettando la prova: il codice le gestisce tutte fin dall'inizio (legge il device tree, prova il
+  DMA e se non va usa il polling, usa gli interrupt solo se `gic400.library` c'è). La prova dice
+  quale ramo viene usato, non costringe a riscrivere.
+- Le interfacce tra i moduli (header, strutture, comandi del device) si scrivono per prime e
+  complete: sono il contratto che permette di scrivere ogni file una volta sola.
+- Niente stub, niente "TODO: fase successiva", niente file provvisori.
+
+### Fasi
+
+| # | Fase | Prodotto | Finita quando |
+|---|---|---|---|
+| F1 | Decisioni | sezione "Decisioni" in questo studio | tutti i punti aperti hanno una risposta |
+| F2 | Progetto completo | `docs/DESIGN.md`: architettura, elenco di **tutti** i file con compito e dipendenze, API del device, formati dei dati, gestione errori | ogni file da scrivere è descritto e nessuna funzione resta senza file |
+| F3 | Interfacce | tutti gli header (`include/`), definitivi | compilano insieme senza errori |
+| F4 | Implementazione | tutti i file `.c`, scritti in ordine di dipendenza, ciascuno completo | tutto compila; i test su PC dello stack passano |
+| F5 | Collaudo su Pi 3A+ | correzioni ai soli errori trovati | lista di prove qui sotto superata |
+| F6 | Rilascio | installer, README con modelli testati e non testati | pacchetto pronto |
+
+Prove di F5 (sono verifiche, non fasi di sviluppo; l'ordine segue le dipendenze):
+
+1. Accensione del chip e risposta a `HCI_Reset`.
+2. Caricamento del firmware e versione corretta.
+3. DMA sulla UART: funziona o si usa il polling.
+4. Ricerca dei dispositivi.
+5. Tastiera e mouse Bluetooth classici, pairing e riconnessione dopo il riavvio.
+6. Gamepad.
+7. Dispositivi BLE.
+8. Seriale Bluetooth.
+9. Audio su cuffie Bluetooth tramite AHI.
+10. Tutto insieme, anche con `WiFiPi.device` attivo.
+
+Le prove 1–3 sono quelle a rischio: se una fallisce per un limite dell'hardware e non per un errore
+del codice, il progetto va rivisto prima di proseguire.
 
 ## 6bis. Compatibilità con tutti i modelli e banco di prova
 
@@ -240,10 +268,10 @@ Cosa significa provare solo sulla 3A+:
 
 I modelli non provati vanno dichiarati "non testati" nel README finché qualcuno non li conferma.
 
-Per l'audio (M8) la 3A+ è il caso peggiore: niente interrupt, quindi il DMA del Pi diventa
+Per l'audio la 3A+ è il caso peggiore: niente interrupt, quindi il DMA del Pi diventa
 probabilmente necessario. Se funziona lì, funziona ovunque.
 
-## 7. Da verificare sull'hardware prima di M1
+## 7. Da verificare sull'hardware (prove di F5; il codice gestisce già tutti i casi)
 
 1. Il tag mailbox `0x00038041` con il pin 128 accende davvero il Bluetooth? La wiki del firmware lo
    descrive come "LED di bordo"; il driver Linux `gpio-raspberrypi-exp` lo usa per l'espansore.
