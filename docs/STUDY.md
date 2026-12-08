@@ -1,0 +1,165 @@
+# BoingTooth — studio di fattibilità
+
+Data: 2026-12-08. Stato: studio, nessun codice ancora. Le note di ricerca complete, con le fonti,
+sono in [research/](research/): [hardware.md](research/hardware.md) (chip Bluetooth del Pi),
+[emu68.md](research/emu68.md) (accesso alle periferiche da 68k sotto Emu68),
+[host-stack.md](research/host-stack.md) (stack Bluetooth e integrazione AmigaOS).
+Ciò che lì è marcato UNVERIFIED va verificato prima di scriverci codice sopra.
+
+## 1. Obiettivo
+
+Bluetooth su Amiga classico con PiStorm + Emu68, usando il controller Bluetooth già presente sul
+Raspberry Pi (BCM43xx). Primo traguardo: tastiere e mouse Bluetooth che funzionano come quelli
+nativi. Poi gamepad, seriale Bluetooth e dispositivi BLE.
+
+Progetto a sé: non dipende da aga-storm né da RGB2RTG e non ne usa il codice.
+
+## 2. Conformità alle regole di Emu68
+
+Riferimento: `AGENTS.md` del repository Emu68.
+
+| Regola | Come BoingTooth la rispetta |
+|---|---|
+| 1. Instruction set definitivo, nessun canale di controllo | Nessuna istruzione nuova, nessun `MOVEC`, nessun indirizzo magico. Solo codice 68k normale. |
+| 2. Niente codice nativo | Nessuna riga di codice ARM. Tutto gira come 68k. |
+| 3. Niente emulazione hardware | Non emula nulla dell'Amiga: aggiunge una periferica reale del Pi. |
+| 4. Niente dispositivi virtuali lato ARM | Il chip Bluetooth è hardware reale; Emu68 non deve implementare niente. |
+| 5. Driver in puro 68k | È esattamente questo: un driver AmigaOS che parla con PL011, GPIO e mailbox. |
+| 6–7. EL2 e core riservati | Non tocca né EL2 né l'assegnazione dei core. |
+
+Il driver si installa da disco (`DEVS:`), non dentro la ROM di Emu68: inserirlo in `src/boards/`
+toccherebbe il percorso di avvio, che è tra le cose da chiedere prima al maintainer.
+
+Unico canale verso l'hardware oltre ai registri: `mailbox.resource` (già esistente, in Emu68-tools),
+per accendere il chip e leggere i clock. È l'uso previsto dalla regola 2.
+
+## 3. Hardware
+
+### 3.1 Schede e chip
+
+| Scheda | Chip BT | Firmware (.hcd) | Note |
+|---|---|---|---|
+| Pi Zero 2 W | BCM43430B0 | `BCM43430B0.hcd` | verificato |
+| Pi 3B | famiglia BCM43430 | probabilmente `BCM43430A1.hcd` | da verificare |
+| Pi 3A+ | ? | ? | da verificare |
+| Pi 3B+ | BCM4345C0 | `BCM4345C0.hcd` | verificato |
+| Pi 4B | BCM4345C0 | `BCM4345C0.hcd` | molto probabile |
+| CM4 wireless | come Pi 4 | come Pi 4 | i CM4 senza wireless non hanno BT |
+
+Il firmware si sceglie a runtime: dopo `HCI_Reset` si legge `HCI_Read_Local_Version` e il campo
+LMP subversion identifica il chip (0x2209 = 43430A1, 0x410C = 43430B0, 0x6119 = 4345C0).
+
+**Licenza del firmware:** è un blob Cypress/Infineon con una sua EULA. Finché non l'abbiamo letta,
+BoingTooth non lo ridistribuisce: l'utente lo copia in `DEVS:Firmware/BoingTooth/` dal pacchetto
+`bluez-firmware` di Raspberry Pi OS (stesso modello già usato per il firmware Wi-Fi di WiFiPi).
+
+### 3.2 Collegamenti
+
+- **UART:** il chip è collegato ai GPIO 30–33, interni alla scheda e non sul connettore del PiStorm.
+  - GPIO 30 = CTS, 31 = RTS, 32 = TXD, 33 = RXD, funzione ALT3 → **PL011 UART0** (0xF2201000 nella mappa di Emu68).
+  - In alternativa la mini-UART su ALT5, che però ha un FIFO di soli 8 byte.
+- **Libertà della UART:** nelle build PiStorm Emu68 non scrive mai su PL011, su GPFSEL3, sui GPIO
+  30–33 né sulla mini-UART. Il log di debug esce in bit-bang su GPIO 5/27. La UART0 è quindi libera.
+- **Accensione (BT_REG_ON):** su 3B+, 4B e CM4 è il pin 0 dell'espansore GPIO del firmware VideoCore,
+  pilotato via mailbox: `MB_SetGPIOState(128 + 0, 1)`. Il pin 1 è WL_ON (Wi-Fi): non va toccato.
+  Su Zero 2 W, 3B e 3A+ il meccanismo è da verificare.
+- **Clock LPO a 32,768 kHz:** secondo i device tree arriva da GPIO 43 in funzione GPCLK2. Da
+  verificare se il firmware lo configura già all'avvio o se dobbiamo farlo noi.
+- **Clock della UART:** si legge con `MB_GetClockRate(2)`. A 3 MHz di base non si arriva a 3 Mbaud;
+  per HID bastano 115200–921600 baud.
+
+### 3.3 Sequenza di inizializzazione (da `btbcm.c` / `hci_bcm.c` di Linux)
+
+1. GPFSEL3: GPIO 30–33 in ALT3. Pull-up/down con `GPIO_PUP_PDN_CNTRL_REG` su Pi 4, `GPPUD` su Pi 3.
+2. PL011: disabilita, 115200 8N1, FIFO e RTS/CTS hardware attivi, abilita.
+3. BT_ON alto via mailbox, attesa 100–120 ms.
+4. `HCI_Reset`, attesa 100 ms; `HCI_Read_Local_Version` per scegliere il file `.hcd`.
+5. `0xFC2E` Download_Minidriver, attesa 50 ms; invio di tutti i comandi contenuti nel `.hcd`; attesa 250 ms.
+6. Di nuovo `HCI_Reset` e `HCI_Read_Local_Version` (ora con il firmware caricato).
+7. Opzionale: `0xFC18` per alzare il baud rate, poi stesso baud sul PL011.
+8. Indirizzo BD_ADDR: se il chip restituisce un indirizzo non valido (es. `AA:AA:AA:AA:AA:AA`),
+   ne impostiamo uno con `0xFC01`, derivato dal MAC della scheda (tag mailbox `0x00010003`).
+
+### 3.4 Interrupt o polling
+
+- **Pi 4 / CM4:** la `gic400.library` di Emu68-tools permette di agganciare un interrupt del GIC a
+  un server Exec (`AddIntServerEx`, come fa `VideoCore.card` per il VBlank). L'IRQ della UART0 si
+  legge dal device tree.
+- **Pi 3 / Zero 2 W:** nessun percorso di interrupt verso il 68k. Si fa polling, come fanno già
+  `brcm-sdhc.device` e `WiFiPi.device`.
+- Con RTS/CTS hardware il polling non perde dati: se non leggiamo, il chip si ferma. Il FIFO del
+  PL011 è di 32 byte; un task che legge ogni 1–2 ms basta ampiamente per l'HID.
+
+Piano: si parte con il polling su tutte le schede. L'interrupt su Pi 4 viene dopo, come ottimizzazione.
+
+## 4. Stack Bluetooth
+
+**Non esiste uno stack Bluetooth per AmigaOS 3.x.** AmigaOS 4 non ne ha uno funzionante e Poseidon
+non ha una classe Bluetooth. Le alternative portabili non vanno bene:
+
+| Stack | Problema |
+|---|---|
+| BTstack | licenza non commerciale, incompatibile con la GPL |
+| NimBLE | solo BLE; Apache-2.0, incompatibile con GPL-2.0-only |
+| Zephyr | Classic sperimentale, dipende dal kernel Zephyr; Apache-2.0 |
+| BlueZ | GPL, ma legato a Linux e troppo grande |
+
+**Decisione proposta:** stack minimo scritto da zero in C 68k (GCC di Bebbo, come Emu68-tools),
+licenza GPL-2.0-or-later. Si usano le specifiche Bluetooth come riferimento e BlueZ solo da leggere.
+
+Strati, in ordine:
+
+1. **H4** (pacchetti HCI su UART) + gestione comandi/eventi.
+2. **GAP:** inquiry, nome remoto, connessione ACL.
+3. **L2CAP** in modalità base (canali e segnalazione).
+4. **SDP** client (per leggere il record HID del dispositivo).
+5. **HIDP host:** canali di controllo (PSM 0x11) e interrupt (PSM 0x13). Si parte dal "boot protocol"
+   di tastiera e mouse, che non richiede di interpretare il report descriptor.
+6. **Pairing:** Secure Simple Pairing (Just Works e Passkey). I calcoli ECDH P-256 li fa il chip;
+   l'host conserva solo la link key. PIN legacy per i dispositivi vecchi.
+7. Fasi successive: parser dei report descriptor (gamepad), BLE (ATT/GATT/SMP, HID over GATT), RFCOMM/SPP.
+
+## 5. Integrazione con AmigaOS
+
+- **`boingtooth.device`:** possiede la UART e il chip, contiene lo stack e ha un task proprio.
+- **Tastiera e mouse:** eventi `IECLASS_RAWKEY` / `IECLASS_RAWMOUSE` inviati a `input.device` con
+  `IND_WRITEEVENT`, da un task (non da interrupt). Serve una tabella da usage HID a raw key Amiga,
+  da scrivere a mano.
+- **Gamepad:** `lowlevel.library` `ReadJoyPort` va patchata (come fanno Poseidon e ANAIIS). La patch
+  è opzionale e non deve rompere le porte joystick native.
+- **Seriale (fase successiva):** `btserial.device` compatibile con `serial.device`, sopra RFCOMM.
+- **Preferenze:** un programma per cercare, abbinare e dimenticare i dispositivi. Le link key vanno
+  in `ENVARC:BoingTooth/`.
+
+## 6. Tappe
+
+| # | Tappa | Fatto quando |
+|---|---|---|
+| M0 | Ambiente di build | `boingtooth.device` vuoto compila con m68k-amigaos-gcc e si apre su Amiga |
+| M1 | UART + accensione | eco/loopback HCI: `HCI_Reset` riceve `Command Complete` |
+| M2 | Firmware caricato | `HCI_Read_Local_Version` dopo il patch riporta la nuova versione |
+| M3 | Inquiry | un tool CLI elenca indirizzi e nomi dei dispositivi vicini |
+| M4 | Primo HID | una tastiera BT (boot protocol, Just Works) scrive in una Shell |
+| M5 | Mouse + pairing persistente | riconnessione automatica dopo il riavvio |
+| M6 | Gamepad | `ReadJoyPort` restituisce direzioni e pulsanti |
+| M7 | BLE / SPP | da decidere dopo M6 |
+
+M1–M2 sono i passi a rischio: confermano o smentiscono l'intero approccio hardware.
+
+## 7. Da verificare sull'hardware prima di M1
+
+1. Il tag mailbox `0x00038041` con il pin 128 accende davvero il Bluetooth? La wiki del firmware lo
+   descrive come "LED di bordo"; il driver Linux `gpio-raspberrypi-exp` lo usa per l'espansore.
+2. Il clock LPO su GPIO 43 / GPCLK2 è già attivo dopo l'avvio del firmware?
+3. Il PiStorm usa in qualche modo i GPIO 30–33? (Sono interni alla scheda, quindi non dovrebbe; manca lo schema.)
+4. L'accesso ai registri delle periferiche dalla mappatura cached di Emu68 è affidabile per la UART?
+   (Funziona per SDHC e Wi-Fi; per sicurezza: polling dei flag di stato e niente accessi combinati.)
+5. Su Zero 2 W, Pi 3B e 3A+: come si accende il chip BT e quale `.hcd` usa.
+6. Coesistenza con `WiFiPi.device` (stesso chip combo, alimentazioni separate): Wi-Fi e BT insieme.
+7. Testo della EULA del firmware Cypress.
+
+## 8. Avvertenze per l'eventuale contributo a Emu68-tools
+
+`i2c.library/include/common/bcm_gpio.h` definisce `GPIO_AF_3 = 0b110`, uguale ad ALT2: per ALT3 il
+valore corretto è `0b111`. Non va riusato per la UART. Su Pi 4 le resistenze di pull si impostano con
+`GPIO_PUP_PDN_CNTRL_REGn`, non con `GPPUD`.
