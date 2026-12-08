@@ -30,8 +30,9 @@ Riferimento: `AGENTS.md` del repository Emu68.
 Il driver si installa da disco (`DEVS:`), non dentro la ROM di Emu68: inserirlo in `src/boards/`
 toccherebbe il percorso di avvio, che è tra le cose da chiedere prima al maintainer.
 
-Unico canale verso l'hardware oltre ai registri: `mailbox.resource` (già esistente, in Emu68-tools),
-per accendere il chip e leggere i clock. È l'uso previsto dalla regola 2.
+Oltre ai registri di UART, GPIO e DMA, BoingTooth usa solo componenti già esistenti in Emu68-tools:
+`mailbox.resource` (accensione del chip e clock, l'uso previsto dalla regola 2), `devicetree.resource`
+e, su Pi 4, `gic400.library` per gli interrupt.
 
 ## 3. Hardware
 
@@ -181,7 +182,8 @@ uscita AHI, Workbench) e giochi che hanno l'opzione AHI.
        del trasferimento (`CachePreDMA`, come fa `mailbox.resource`);
      - rischio: Linux su Pi non usa il DMA per la UART0 (nessun `dmas` sul nodo), quindi è un percorso
        poco collaudato. Da provare presto sulla 3A+, prima di M8.
-  3. **Pi 3 / Zero 2 W senza DMA:** solo bitrate SBC ridotti o un task dedicato ad alta priorità.
+  3. **Ripiego se il DMA non funziona con la UART:** su Pi 3 / Zero 2 W (senza interrupt) solo
+     bitrate SBC ridotti o un task dedicato ad alta priorità.
 - Wi-Fi e Bluetooth sono lo stesso chip: con `WiFiPi.device` attivo lo streaming può avere
   interruzioni. Da provare.
 
@@ -251,7 +253,8 @@ probabilmente necessario. Se funziona lì, funziona ovunque.
    (Funziona per SDHC e Wi-Fi; per sicurezza: polling dei flag di stato e niente accessi combinati.)
 5. Sulla 3A+: quale pin dell'espansore accende il chip con il device tree che il firmware passa
    davvero a Emu68 (0 o 1), e se è condiviso con il Wi-Fi. Su Zero 2 W e 3B: come si accende e quale `.hcd` usa.
-6. Coesistenza con `WiFiPi.device` (stesso chip combo, alimentazioni separate): Wi-Fi e BT insieme.
+6. Coesistenza con `WiFiPi.device` (stesso chip combo; alimentazione separata o condivisa a seconda
+   del modello, vedi 3.2): Wi-Fi e BT insieme, e cosa succede se `WiFiPi.device` riaccende il chip.
 7. Testo della EULA del firmware Cypress.
 
 ## 8. Avvertenze per l'eventuale contributo a Emu68-tools
