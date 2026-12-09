@@ -20,7 +20,7 @@ extern struct Window *gui_window;
 
 enum {
     D_ADDR = 1, D_NAME, D_ALIAS, D_AUTO, D_TRUSTED, D_INPUT, D_SLOT, D_LAYOUT,
-    D_SWAP, D_WHEEL, D_SPEED, D_AUDIO, D_OK, D_CANCEL, D_COUNT
+    D_SWAP, D_WHEEL, D_SPEED, D_REBOOT, D_AUDIO, D_OK, D_CANCEL, D_COUNT
 };
 
 static struct Window *win;
@@ -209,6 +209,11 @@ BOOL dw_open(const struct DLEntry *e)
                                { GTSL_DispFunc, (ULONG)speed_disp },
                                { GA_RelVerify, TRUE }, { GA_Disabled, !mouse }, { TAG_DONE, 0 } });
     y += bh + gy;
+    g = mk(CHECKBOX_KIND, g, ctlx, y, 26, (UWORD)(fh + 2), "Ctrl+Alt+Del reboots", D_REBOOT,
+           PLACETEXT_RIGHT,
+           (struct TagItem[]){ { GTCB_Checked, (dc.dc_Flags & BTDCF_REBOOT_KEYS) != 0 },
+                               { GA_Disabled, !kb }, { TAG_DONE, 0 } });
+    y += fh + 2 + gy;
     g = mk(CHECKBOX_KIND, g, ctlx, y, 26, (UWORD)(fh + 2), "Default audio output", D_AUDIO,
            PLACETEXT_RIGHT,
            (struct TagItem[]){ { GTCB_Checked, (dc.dc_Flags & BTDCF_AUDIO_DEFAULT) != 0 },
@@ -304,6 +309,7 @@ void dw_handle_idcmp(void)
             case D_INPUT:   set_flag(BTDCF_INPUT, on); break;
             case D_SWAP:    set_flag(BTDCF_SWAP_BUTTONS, on); break;
             case D_WHEEL:   set_flag(BTDCF_INVERT_WHEEL, on); break;
+            case D_REBOOT:  set_flag(BTDCF_REBOOT_KEYS, on); break;
             case D_AUDIO:   set_flag(BTDCF_AUDIO_DEFAULT, on); break;
             case D_SLOT:    slot_idx = code; break;
             case D_LAYOUT:  layout_idx = code; break;

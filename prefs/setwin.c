@@ -155,9 +155,6 @@ BOOL sw_open(void)
     g = mk(CHECKBOX_KIND, g, x0, yl, 26, cbh, "Reconnect paired devices", S_RECONNECT, PLACETEXT_RIGHT,
            (struct TagItem[]){ { GTCB_Checked, work.bc_AutoReconnect != 0 }, { TAG_DONE, 0 } });
     yl += cbh + gy;
-    g = mk(CHECKBOX_KIND, g, x0, yl, 26, cbh, "Ctrl+Alt+Del reboots", S_REBOOT, PLACETEXT_RIGHT,
-           (struct TagItem[]){ { GTCB_Checked, work.bc_RebootKeys != 0 }, { TAG_DONE, 0 } });
-    yl += cbh + gy;
     g = mk(SLIDER_KIND, g, (UWORD)(x0 + lblw), yl, ctlw, bh, "Mouse speed", S_SPEED, PLACETEXT_LEFT,
            (struct TagItem[]){ { GTSL_Min, 1 }, { GTSL_Max, 16 }, { GTSL_Level, work.bc_MouseSpeed / 25 },
                                { GTSL_LevelFormat, (ULONG)"%ld%%" }, { GTSL_MaxLevelLen, 4 },
@@ -289,7 +286,6 @@ void sw_handle_idcmp(void)
             switch (g->GadgetID) {
             case S_START:     work.bc_ScanMode = (UBYTE)code; break;
             case S_RECONNECT: work.bc_AutoReconnect = on; break;
-            case S_REBOOT:    work.bc_RebootKeys = on; break;
             case S_SPEED:     work.bc_MouseSpeed = (UWORD)(code * 25); break;
             case S_PAIRING:   work.bc_PairingMode = (UBYTE)code; break;
             case S_PIN:       work.bc_LegacyPin = on; break;

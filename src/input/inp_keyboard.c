@@ -53,7 +53,7 @@ struct InpKbd {
     UBYTE used;
     UBYTE swap;                          /* swap Alt and GUI keys            */
     UBYTE rollover;                      /* ErrorRollOver seen in this report */
-    UBYTE pad;
+    UBYTE reboot;                        /* Ctrl+Alt+Del on it reboots       */
     UBYTE down[32];                      /* usages 0x00..0xFF currently down */
     UBYTE nw[32];                        /* usages seen in the current report */
 };
@@ -62,7 +62,6 @@ static struct InpKbd  inp_kbd[INP_MAX_KBD];
 static BOOL           inp_caps_on;
 static void         (*inp_caps_cb)(BOOL on);
 static BOOL           inp_own_repeat = TRUE;
-static BOOL           inp_reboot_keys = TRUE;
 static ULONG          inp_rpt_delay_ms  = PREFS_DEFAULT_DELAY_MS;
 static ULONG          inp_rpt_period_ms = PREFS_DEFAULT_PERIOD_MS;
 static btstack_timer_source_t inp_rpt_timer;
@@ -289,8 +288,9 @@ static void kbd_key(BYTE slot, UWORD usage, BOOL down)
     if (kbd_usage_is_modifier(usage))
         kbd_recalc_quals();
 
-    /* Reboot: Ctrl + Alt + Del, completed by this key-down. */
-    if (down && inp_reboot_keys && kbd_chord_down()) {
+    /* Reboot: Ctrl + Alt + Del, completed by this key-down on a keyboard
+       that allows it (BTDCF_REBOOT_KEYS). */
+    if (down && k->reboot && kbd_chord_down()) {
         BT_LOG(BTLOG_WARN, BTMOD_INPUT, "Ctrl+Alt+Del: rebooting");
         hw_quiesce();
         ColdReboot();
@@ -388,6 +388,13 @@ void inp_kbd_set_swap(BYTE slot, BOOL swap_alt_gui)
         return;
     kbd_release(slot);                   /* up events with the old mapping */
     inp_kbd[slot].swap = swap_alt_gui ? 1 : 0;
+}
+
+void inp_kbd_set_reboot(BYTE slot, BOOL on)
+{
+    if (slot < 0 || slot >= INP_MAX_KBD || !inp_kbd[slot].used)
+        return;
+    inp_kbd[slot].reboot = on ? 1 : 0;
 }
 
 void inp_kbd_close(BYTE slot)
@@ -495,7 +502,3 @@ void inp_set_own_repeat(BOOL on)
         kbd_rpt_stop();
 }
 
-void inp_set_reboot_keys(BOOL on)
-{
-    inp_reboot_keys = on ? TRUE : FALSE;
-}

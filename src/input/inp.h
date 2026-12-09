@@ -57,6 +57,7 @@ void  inp_shutdown(void);
    with PeekQualifier() and input.prefs is read again. */
 BYTE  inp_kbd_open(BOOL swap_alt_gui);
 void  inp_kbd_set_swap(BYTE slot, BOOL swap_alt_gui);   /* config change     */
+void  inp_kbd_set_reboot(BYTE slot, BOOL on);  /* BTDCF_REBOOT_KEYS: Ctrl+Alt+Del on it reboots */
 void  inp_kbd_close(BYTE slot);          /* key-up for everything still down */
 
 void  inp_kbd_begin(BYTE slot);          /* start of one report              */
@@ -87,7 +88,6 @@ void  inp_mouse_report(BYTE slot, UBYTE buttons, LONG dx, LONG dy,
 /* ---- global settings (hid_config_changed) ------------------------------ */
 
 void  inp_set_own_repeat(BOOL on);       /* bc_KeyRepeat                      */
-void  inp_set_reboot_keys(BOOL on);      /* bc_RebootKeys                     */
 void  inp_set_mouse_speed(UWORD percent);/* bc_MouseSpeed, 25..400            */
 
 /* ---- internal to src/input/ -------------------------------------------- */

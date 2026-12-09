@@ -301,7 +301,7 @@ T7.5, T7.6, T7.11, T7.13, T7.15]
    Shift, Ctrl, both Alts, both GUI, Menu (acts as Right Amiga), per-device Alt/GUI swap [5b];
    hold a key 3 s [5c]; Caps Lock from both keyboards [5d].
 3. Mouse: move, three buttons, wheel, button 4 in a NewMouse program, Workbench double-click [5f].
-4. Reboot combination on the BT keyboard: **Ctrl + Alt + Del** (setting "Ctrl+Alt+Del reboots")
+4. Reboot combination on the BT keyboard: **Ctrl + Alt + Del** (setting "Ctrl+Alt+Del reboots" in the keyboard's Device settings, on by default)
    [5e]. Also Ctrl-Amiga-Amiga on the Amiga keyboard [P1 T11].
 5. Persistence: add `C:BoingTooth START QUIET` to `S:User-Startup`; reboot; time to working
    (`BoingTooth INFO`, log `controller working after N ms`) [T7.3]; press a key on the BT keyboard

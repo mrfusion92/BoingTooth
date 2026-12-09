@@ -243,6 +243,8 @@ static void hid_open_slots(struct HidDev *d)
         d->kbd_slot = inp_kbd_open((d->dflags & BTDCF_SWAP_ALTGUI) != 0);
         if (d->kbd_slot == INP_KBD_NONE)
             hid_error(d, BTERR_LIMIT, "too many keyboards");
+        else
+            inp_kbd_set_reboot(d->kbd_slot, (d->dflags & BTDCF_REBOOT_KEYS) != 0);
     }
     if ((d->kinds & HIDK_MOUSE) && d->mouse_slot < 0) {
         d->mouse_slot = inp_mouse_open();
@@ -281,7 +283,7 @@ void hid_dev_load_config(struct HidDev *d)
     UBYTE old_layout = d->layout;
 
     v = core_device_get_setting(d->addr, d->addr_type, CORE_SET_DCFL, -1);
-    d->dflags = (v < 0) ? (UWORD)BTDCF_INPUT : (UWORD)v;
+    d->dflags = (v < 0) ? (UWORD)(BTDCF_INPUT | BTDCF_REBOOT_KEYS) : (UWORD)v;
 
     v = core_device_get_setting(d->addr, d->addr_type, CORE_SET_DCPS, 0);
     d->cfg_pad_slot = (v < -1 || v > BTPAD_SLOTS) ? (BYTE)0 : (BYTE)v;
@@ -301,8 +303,10 @@ void hid_dev_load_config(struct HidDev *d)
         return;
     }
     hid_open_slots(d);
-    if (d->kbd_slot >= 0)
+    if (d->kbd_slot >= 0) {
         inp_kbd_set_swap(d->kbd_slot, (d->dflags & BTDCF_SWAP_ALTGUI) != 0);
+        inp_kbd_set_reboot(d->kbd_slot, (d->dflags & BTDCF_REBOOT_KEYS) != 0);
+    }
     if (d->mouse_slot >= 0)
         inp_mouse_set(d->mouse_slot, (d->dflags & BTDCF_SWAP_BUTTONS) != 0,
                       (d->dflags & BTDCF_INVERT_WHEEL) != 0, d->cfg_mouse_speed);
@@ -563,7 +567,6 @@ void hid_config_changed(void)
     const struct BTConfig *c = cfg_get();
     UBYTE i;
 
-    inp_set_reboot_keys(c->bc_RebootKeys != 0);
     inp_set_mouse_speed(c->bc_MouseSpeed);
     inp_set_own_repeat(c->bc_KeyRepeat != 0);
     pad_config_changed();

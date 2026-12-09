@@ -420,7 +420,7 @@ struct BTConfig {
     UBYTE bc_ScanMode;         /*  68 BTSCAN_* at start                     */
     UBYTE bc_AutoReconnect;    /*  69 reconnect paired devices              */
     UWORD bc_VisibleTimeout;   /*  70 s, 0 = no limit (default 180)         */
-    UBYTE bc_RebootKeys;       /*  72 Ctrl+Alt+Del reboots the Amiga        */
+    UBYTE bc_RebootKeys;       /*  72 unused: per keyboard, BTDCF_REBOOT_KEYS */
     UBYTE bc_PadPatch;         /*  73 ReadJoyPort patch at start            */
     UWORD bc_MouseSpeed;       /*  74 percent, 25..400                      */
     UBYTE bc_PairingMode;      /*  76 BTPAIRMODE_*                          */
@@ -506,6 +506,7 @@ struct BTConfig {
 #define BTDCF_INVERT_WHEEL  0x0020
 #define BTDCF_SWAP_ALTGUI   0x0040 /* keyboard: swap Alt and GUI keys       */
 #define BTDCF_PAD_SWAP_AB   0x0080 /* gamepad: swap the A and B buttons     */
+#define BTDCF_REBOOT_KEYS   0x0100 /* keyboard: Ctrl+Alt+Del reboots        */
 
 #define BTPADSLOT_NEVER  (-1)      /* dc_PadSlot: never used as a pad       */
 #define BTPADSLOT_AUTO   0         /* dc_PadSlot: first free slot           */

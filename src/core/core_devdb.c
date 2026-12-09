@@ -16,7 +16,7 @@
 struct CoreRecord core_records[CORE_MAX_DEVICES];
 
 #define DCF_MAPPED   (BTDCF_TRUSTED | BTDCF_AUTOCONNECT)   /* flags that live in the record, not in dc_flags */
-#define DCF_DEFAULT  BTDCF_INPUT
+#define DCF_DEFAULT  (BTDCF_INPUT | BTDCF_REBOOT_KEYS)
 
 /* ---- identity helpers ----------------------------------------------------- */
 

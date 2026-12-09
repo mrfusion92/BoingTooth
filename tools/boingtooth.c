@@ -5,7 +5,7 @@
 /*
  * C:BoingTooth - START, STOP, INFO, LOG and SNOOP for boingtooth.device.
  * Return codes: 0 ok, 5 warning, 10 error, 20 the device cannot be opened.
- * Ctrl+Alt+Del reboots is a setting of the preferences (bc_RebootKeys), not
+ * Ctrl+Alt+Del reboots is a per-keyboard setting of the preferences (BTDCF_REBOOT_KEYS), not
  * of this command.
  */
 
@@ -56,7 +56,7 @@ enum {
     "       BoingTooth LOG [FOLLOW] [TO=file] [LEVEL=error|warn|info|debug]\n" \
     "       BoingTooth SNOOP ON|OFF [FILE=path]\n" \
     "       BoingTooth RESET [NOPARK]      (debug: force a chip recovery)\n" \
-    "Settings (name, Ctrl+Alt+Del reboots, ...) are in SYS:Prefs/BoingTooth.\n"
+    "Settings (name, Ctrl+Alt+Del reboots per keyboard, ...) are in SYS:Prefs/BoingTooth.\n"
 
 static LONG args[A_COUNT];
 static BOOL quiet;

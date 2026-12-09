@@ -52,7 +52,7 @@ to SYS:Prefs; copy Devs/Firmware/BoingTooth/#? to DEVS:Firmware/BoingTooth; add 
 Use
 ---
 SYS:Prefs/BoingTooth: Search, select a device, Pair. Settings... has the global
-options, for example "Ctrl+Alt+Del reboots" (Ctrl + Alt + Del reboots the Amiga).
+options; "Ctrl+Alt+Del reboots" is set per keyboard in its device settings.
 
 C:BoingTooth:
     BoingTooth START [WAIT] [TIMEOUT=n] [QUIET] [BAUD=n] [FIRMWARE=file] [SNOOP]

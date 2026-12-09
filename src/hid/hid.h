@@ -43,7 +43,7 @@ BTErr hid_init(void);
 void  hid_shutdown(void);
 
 /*
- * Re-reads cfg_get() and applies it: bc_RebootKeys, bc_MouseSpeed,
+ * Re-reads cfg_get() and applies it: bc_MouseSpeed,
  * bc_KeyRepeat, bc_PadPatch, bc_PadSlotPort[], bc_PadPortMode[]. Per-device
  * settings (BTDeviceConfig) of connected devices are re-read too.
  */
