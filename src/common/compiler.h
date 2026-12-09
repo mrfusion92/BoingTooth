@@ -17,7 +17,7 @@
 #define REGARG(arg, reg)   arg asm(reg)
 #endif
 
-#define UNUSED(x)          ((void)(x))
+#define UNUSED(x) (void)(x)   /* same text as BTstack's btstack_defines.h */
 
 #define LIKELY(x)          __builtin_expect(!!(x), 1)
 #define UNLIKELY(x)        __builtin_expect(!!(x), 0)
