@@ -122,6 +122,43 @@
 )
 (complete 75)
 
+; ---- wifipi.device with the 3A+ fix (optional) ------------------------------------------------
+; Only offered when WiFiPi.device is installed. The replaced file is kept once as .orig.
+
+(if (exists "DEVS:Networks/wifipi.device")
+    (if (askbool
+            (prompt "WiFiPi.device is installed (DEVS:Networks/wifipi.device).
+
+"
+                    "On the Raspberry Pi 3A+ Wi-Fi and Bluetooth share one power line. "
+                    "WiFiPi.device switches it off and on when it starts, and Bluetooth "
+                    "stops working.
+
+"
+                    "Replace it with the WiFiPi.device included here? It is the same "
+                    "driver, changed only to leave that line alone. The installed file is "
+                    "kept as wifipi.device.orig.")
+            (help "The change and its source are in the Docs drawer, WiFiPi/. On boards "
+                  "other than the 3A+ the change makes no difference. To go back, copy "
+                  "DEVS:Networks/wifipi.device.orig over DEVS:Networks/wifipi.device.")
+            (choices "Replace" "Keep the installed one")
+            (default 1)
+        )
+        (
+            (if (not (exists "DEVS:Networks/wifipi.device.orig"))
+                (rename "DEVS:Networks/wifipi.device" "DEVS:Networks/wifipi.device.orig")
+            )
+            (copyfiles
+                (prompt "Installing wifipi.device with the 3A+ fix")
+                (help @copyfiles-help)
+                (source "Devs/Networks/wifipi.device")
+                (dest "DEVS:Networks")
+            )
+        )
+    )
+)
+(complete 80)
+
 ; ---- documents ----------------------------------------------------------------------------------
 
 (set #docs
@@ -152,5 +189,5 @@
 (complete 100)
 
 (exit "BoingTooth is installed. Reboot, then pair your devices with SYS:Prefs/BoingTooth. "
-      "Ctrl+Alt+Del reboots the Amiga (switch it off in the preferences if you do not "
-      "want that).")
+      "Ctrl+Alt+Del on a Bluetooth keyboard reboots the Amiga (switch it off in that "
+      "keyboard's device settings if you do not want that).")

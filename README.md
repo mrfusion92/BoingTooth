@@ -88,6 +88,11 @@ a commented sample is in [install/btserial.config](install/btserial.config).
 - A2DP latency is 150-250 ms: fine for music, not for games.
 - The headset microphone is telephone quality, and playback quality drops while it is in use.
 - With the Wi-Fi driver active the chip is shared and audio may stutter.
+- Raspberry Pi 3A+: Wi-Fi and Bluetooth share one power line (BT_WL_ON). A Wi-Fi driver that
+  switches it off and on when it starts, as WiFiPi.device does, restarts the Bluetooth chip and
+  Bluetooth stops. The package has a WiFiPi.device with that pulse removed
+  (`patches/wifipi/`, upstream commit 1752e4f); the installer offers it and keeps the original
+  as `wifipi.device.orig`. Drivers derived from WiFiPi need the same change.
 
 ## Troubleshooting
 

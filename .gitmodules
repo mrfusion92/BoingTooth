@@ -14,3 +14,6 @@
 	path = third_party/gic400.library
 	url = https://github.com/michalsc/gic400.library.git
 	branch = emu68rom
+[submodule "third_party/WiFiPi.device"]
+	path = third_party/WiFiPi.device
+	url = https://github.com/michalsc/WiFiPi.device.git

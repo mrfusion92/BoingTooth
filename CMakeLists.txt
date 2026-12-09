@@ -8,6 +8,7 @@ project(BoingTooth VERSION 1.0.0 LANGUAGES C ASM)
 include(cmake/verstring.cmake)
 include(cmake/btstack_patches.cmake)
 include(cmake/sfd_headers.cmake)
+include(cmake/wifipi.cmake)
 
 set(AHI_SDK_INCLUDE_DIR "" CACHE PATH "Include root of the AHI developer files (contains devices/ahi.h)")
 option(BT_WERROR "Treat warnings in BoingTooth's own code as errors" ON)
@@ -96,6 +97,9 @@ foreach(gen bt_devicetree_headers_gen bt_mailbox_headers_gen)
     endif()
 endforeach()
 set_target_properties(boingtooth.device PROPERTIES SUFFIX "")
+
+# ---- wifipi.device with the 3A+ fix (optional in the installer) ------------------------------
+bt_wifipi(${BT_TP}/WiFiPi.device ${CMAKE_SOURCE_DIR}/patches/wifipi ${CMAKE_BINARY_DIR}/wifipi_patched)
 
 # ---- btserial.device (P5) -------------------------------------------------------------------
 bt_verstring(SERDEV_VER "btserial.device")
@@ -192,3 +196,9 @@ install(DIRECTORY firmware/ DESTINATION BoingTooth/Devs/Firmware/BoingTooth
         FILES_MATCHING PATTERN "*.hcd" PATTERN "LICENSE.cypress")
 install(FILES firmware/LICENSE.cypress DESTINATION BoingTooth/Docs)
 install(FILES firmware/README.md DESTINATION BoingTooth/Docs RENAME Firmware-README.md)
+# WiFiPi.device (MPL 2.0): the binary, and the source of the change (MPL section 3.2)
+if(TARGET wifipi.device)
+    install(PROGRAMS $<TARGET_FILE:wifipi.device> DESTINATION BoingTooth/Devs/Networks)
+    file(GLOB bt_wp_patches ${CMAKE_SOURCE_DIR}/patches/wifipi/*.patch)
+    install(FILES ${bt_wp_patches} install/WiFiPi-README.txt DESTINATION BoingTooth/Docs/WiFiPi)
+endif()

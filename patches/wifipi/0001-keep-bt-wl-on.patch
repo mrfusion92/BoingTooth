@@ -1,0 +1,28 @@
+BoingTooth: leave BT_WL_ON alone when it is already on
+
+On the Raspberry Pi 3A+ one expander line powers Wi-Fi and Bluetooth.
+The 0 -> 1 pulse at init restarted the Bluetooth controller in use by
+boingtooth.device. Upstream WiFiPi.device commit 1752e4f.
+
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0, like the file it changes.
+
+--- a/src/init.c	2026-12-09 23:39:04.385004600 +0100
++++ b/src/init.c	2026-12-09 23:39:04.496700500 +0100
+@@ -858,8 +858,14 @@
+         D(bug("[WiFi] Clock speed: %ld MHz\n", clk / 1000000));
+         WiFiBase->w_SDIOClock = clk;
+ 
+-        set_extgpio_state(1, 0, WiFiBase);
+-        set_extgpio_state(1, 1, WiFiBase);
++        /*
++         * BoingTooth: on the Raspberry Pi 3A+ expander line 1 (BT_WL_ON) powers
++         * Bluetooth too. Pulsing it restarts the Bluetooth controller, which
++         * boingtooth.device may be using, in a state it cannot recover from.
++         * The firmware turns the line on at boot: raise it only if it is off.
++         */
++        if (get_extgpio_state(1, WiFiBase) == 0)
++            set_extgpio_state(1, 1, WiFiBase);
+        
+         APTR ant2_key = DT_OpenKey((CONST_STRPTR)"/soc/firmware/gpio/ant2");
+         if (ant2_key)

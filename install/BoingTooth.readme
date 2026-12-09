@@ -73,6 +73,10 @@ Limits
  - A2DP latency is 150-250 ms. The headset microphone is telephone quality.
  - Bluetooth works once S:User-Startup has run.
  - With the Wi-Fi driver active audio may stutter.
+ - Raspberry Pi 3A+: Wi-Fi and Bluetooth share one power line. A Wi-Fi driver
+   that switches it off and on when it starts (WiFiPi.device does) stops
+   Bluetooth. The installer offers a WiFiPi.device that leaves the line alone
+   (Docs/WiFiPi). Other drivers based on WiFiPi need the same change.
 
 Troubleshooting
 ---------------

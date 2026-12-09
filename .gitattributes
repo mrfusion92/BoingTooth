@@ -10,3 +10,4 @@ LICENSE text eol=lf
 firmware/README.md text eol=lf
 firmware/LICENSE.cypress text eol=lf
 *.info binary
+install/*.txt text eol=lf
