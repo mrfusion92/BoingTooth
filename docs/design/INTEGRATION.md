@@ -71,11 +71,11 @@ each package must make to its own design before F3.
 
 | ID | Issue | Packages | Resolution | Document changes |
 |---|---|---|---|---|
-| P1-CI-1 | Legacy ARMCTRL interrupts on Pi 3 conflict with STUDY §4.4 / AGENTS.md | P1 | **User decision U-1** (§5). Until then, F3 headers declare the policy bit and P1 keeps the code. Default is per U-1's recommendation: off. | After U-1. |
+| P1-CI-1 | Legacy ARMCTRL interrupts on Pi 3 conflict with STUDY §4.4 / AGENTS.md | P1 | **Decided (D16):** legacy ARMCTRL on BCM2837 and GIC on BCM2711, both on by default; STUDY and AGENTS.md updated. `HW_POLICY_NO_LEGACY_IRQ` stays in `hw.h` (set only by `NOIRQ`, together with `HW_POLICY_NO_IRQ`); there is no separate START switch. | P1: default on. |
 | P1-CI-2 | Additive functions (`hw_shutdown`, `hw_set_policy`, `hw_quiesce`, `HWInfo`) | P1, P2, P4, P7 | Accepted. | DESIGN §6.1 (§3 below). |
 | P1-CI-3 | P1 serves no device command | P1, P7 | Accepted. P1 is not in the dispatch module table. | — |
 | P1-CI-4 | Which task each function runs on | P1, P2, P7 | Accepted as P1 wrote it. Init order is in G-11. | — |
-| G-11 (P1/P7) | P7 wanted `hw_init` to read `cfg_get()->bc_Transport`. P1 wants `hw_init` independent of the config. | P1, P7 | P7 maps the settings before `hw_init`: `hw_set_policy(map(bc_Transport) \| START flags)`, then `hw_init()`. The map is `AUTO`→`HW_POLICY_DEFAULT`, `POLL`→`NO_DMA\|NO_IRQ`, `IRQ`→`NO_DMA`, `DMA`→`0`. START switches `NODMA`, `NOIRQ` and `NOFLOW` OR in their bits. The legacy-IRQ switch follows U-1. `hw_init` never calls `cfg_*`. | P7 §startup and START template. |
+| G-11 (P1/P7) | P7 wanted `hw_init` to read `cfg_get()->bc_Transport`. P1 wants `hw_init` independent of the config. | P1, P7 | P7 maps the settings before `hw_init`: `hw_set_policy(map(bc_Transport) \| START flags)`, then `hw_init()`. The map is `AUTO`→`HW_POLICY_DEFAULT`, `POLL`→`NO_DMA\|NO_IRQ`, `IRQ`→`NO_DMA`, `DMA`→`0`. START switches `NODMA`, `NOIRQ` and `NOFLOW` OR in their bits. `NOIRQ` sets both IRQ bits (D16); no separate legacy switch. `hw_init` never calls `cfg_*`. | P7 §startup and START template. |
 | P1-CI-5 | STUDY §4.2 text for `MB_SetGPIOState` is wrong | — | Editorial fix to STUDY §4.2: "P1 uses `MB_RawCommand` with tag 0x00038041, pin 128+n, and checks the status word". This does not touch §2. | STUDY §4.2 (editorial, by the maintainer of STUDY). |
 | P1-CI-6, CI-7, CI-8, CI-10 | 3A+ power line, flow control/FIFO 16, BD_ADDR seed order, DMA channel claim | P1 | Accepted. These are F5 checks. | — |
 | P1-CI-9 | Reset safety: `hw_quiesce()` before `ColdReboot()` | P1, P4 | Accepted. P4 calls `hw_quiesce()` immediately before `ColdReboot()` on the D9 combination. | P4 §reboot. |
@@ -96,7 +96,7 @@ each package must make to its own design before F3.
 | P2-C5 | AVRCP pool size | P2, P6 | 2, P2's choice. P6's request for 1 was wrong because BTstack allocates per role. | P6 R2.2. |
 | P2-C6 | STUDY §4.3 init order differs from BTstack's | P2 | BTstack's order wins, and so does its own `0xFC1C`. P2 must not send `0xFC1C` separately, so P6-R2.4's request for it is already met. | P6 R2.4: drop "send 0xFC1C". |
 | P2-C7 / P6-C2 | Audio config variant; decoder byte-order define | P2, P6, P7 | `ahi/btstack_config.h` (P6) includes P2's file. P2's `btstack_config.h` must be includable on its own (P6-R2.7). P6's `ahi/sources.cmake` puts `-D__BIG_ENDIAN__=1` in `AHI_DEFINES`; see V-4. | — |
-| P2-R7.4–R7.8 | START options | P2, P1, P7 | P7's START template merges P2's `BAUD/K/N, FIRMWARE/K, SNOOP/S, BTLOG/K/N, RESET/S, NOPARK/S` and P1's `NODMA/S, NOIRQ/S, NOFLOW/S`, plus the U-1 switch. P7 calls `port_set_max_baud`, `port_set_firmware_path` and `port_set_btstack_log` before `port_init`. | P7 §tools START. |
+| P2-R7.4–R7.8 | START options | P2, P1, P7 | P7's START template merges P2's `BAUD/K/N, FIRMWARE/K, SNOOP/S, BTLOG/K/N, RESET/S, NOPARK/S` and P1's `NODMA/S, NOIRQ/S, NOFLOW/S` (no legacy-IRQ switch, D16). P7 calls `port_set_max_baud`, `port_set_firmware_path` and `port_set_btstack_log` before `port_init`. | P7 §tools START. |
 | P2-R7.x (FATAL) | Refuse commands in the FATAL state | P2, P7 | P7's run state `ERROR` makes dispatch answer `BTERR_NOTREADY`. P2's fault path ends in `dev_report_fatal()`. | — |
 | P2-R3.x | P3 registers the fault handler, calls `port_clear_failure()` on power-on, calls `att_server_init` | P2, P3 | Accepted. `core_power(TRUE)` calls `port_clear_failure()` first. `core_init` calls `att_server_init(core_att_db, NULL, NULL)` with a minimal GAP/GATT database. | P3 §core_init, §core_power. |
 | P2-R6.x | P6 uses the baud listener, the decoder define, AVRCP 2 and initiator-first | P2, P6 | P6 registers a `PortListener` (`port_add_listener`) and calls `aud_a2dp_update_caps()` on a baud change. This replaces "port_baud_changed" in P6-R2.6. | P6 §4.4 `aud_a2dp_update_caps`, R2.6. |
@@ -590,3 +590,48 @@ depends on it.
 - **V-5 — `setjmp`/`longjmp` in `libc_min`.** Confirm the register set for Bebbo's ABI (a5 frame
   pointer, a6 library base, FPU registers with `-m68040`), so `port_fatal` restores the run-loop
   context correctly. This blocks P7's `libc_min` F3/F4 and P2's `port_fatal`.
+
+### Results of V-1..V-5 (checked 2026-12-09) — all resolved, F3 unblocked
+
+- **V-1 — resolved.** Emu68-tools pins: `mailbox.resource` `b6ed22d` and `devicetree.resource`
+  `064095a` ship `sfd/*.sfd` only (P7 generates `proto`/`inline`/`clib` with `sfdc`);
+  `gic400.library` `b9b0b00` (branch `emu68rom`, MPL-2.0) ships `sfd/gic400.sfd` and ready
+  `include/{proto,inline,clib}`. Every name P1 uses exists with these registers:
+  `MB_RawCommand(A0)`, `MB_GetClockRate(D0)`, `MB_SetGPIOState(D0,D1)`, `DT_OpenKey(A0)`,
+  `DT_CloseKey(A0)`, `DT_GetChild(A0,A1)`, `DT_FindProperty(A0,A1)`, `DT_GetPropLen(A0)`,
+  `DT_GetPropValue(A0)`, `AddIntServerEx(D0,D1,D2,A1)`, `RemIntServerEx(D0,A1)`, `DisableInt(D0)`,
+  `EnableInt(D0)`. The Pi 3 path (D16) matches upstream `VideoCore.card` `src/vblank.c`: ARMCTRL at
+  bus 0x7E00B200, ENABLE_1 +0x10 / DISABLE_1 +0x1C, bank 2 at +4, IRQ number `bank << 5 | bit`,
+  handler on `INTB_EXTER` returning with Z set (chain shared with CIA-B). UART0 = `<2 25>` = 0x59.
+- **V-2 — resolved.** Bebbo's amiga-gcc has `sdk/ahi.sdk` (AHI 6.0, from Aminet
+  `driver/audio/m68k-amigaos-ahidev.lha`, sha256 `de357187…a7ec`), installed with `make sdk=ahi`.
+  It provides `devices/ahi.h`, `libraries/ahi_sub.h`, `clib`/`defines`/`pragmas`, and the asm
+  `devices/ahi.i`, `libraries/ahi_sub.i`. Every AHI name P6 uses (`AHIDB_*` ×27, `AHIC_*` ×5,
+  `AHISF_*` ×8, `AHIST_S16S`, `AHIS_UNKNOWN`, `AHIE_OK`, the `ahiac_*` fields) exists in AHI 6.
+  Values are **not** copied into our files: they always come from the SDK headers. CI: the
+  `amigadev/crosstools` image is not known to include the AHI SDK, so the CI job runs the
+  toolchain's `sdk=ahi` step (or unpacks the same Aminet archive, checked against the sha256)
+  before configuring. The mode file is C/`.S` through gcc using `devices/ahi.h` (no vasm).
+- **V-3 — resolved, no mismatch.** At `808474196` these exist: `avrcp_target_set_now_playing_info`,
+  `a2dp_source_reconfigure_stream_sampling_frequency`,
+  `avdtp_source_register_delay_reporting_category`, `hci_get_sco_packet_length_for_connection`,
+  `rfcomm_query_port_configuration`, `rfcomm_event_port_configuration_get_{rfcomm_cid, remote,
+  baud_rate, data_bits, stop_bits, parity, flow_control, xon, xoff}`, `gap_set_security_level`
+  (`gap.h`), `device_information_service_client_query`. `hfp_ag_init(uint8_t rfcomm_channel_nr)`,
+  `hfp_ag_init_codecs(uint8_t, const uint8_t *)`, `hfp_ag_init_supported_features(uint32_t)`,
+  `hfp_ag_init_ag_indicators(int, const hfp_ag_indicator_t *)`,
+  `hfp_ag_init_hf_indicators(int, const hfp_generic_status_indicator_t *)`,
+  `hfp_ag_init_call_hold_services(int, const char *[])`. `att_server_init(db, NULL, NULL)` is safe:
+  `att_server.c` checks the read callback for NULL; the only assert on it needs
+  `ENABLE_ATT_DELAYED_RESPONSE`, which P2's config must **not** define. All four
+  `ENABLE_EXPLICIT_*` names used by the designs exist.
+- **V-4 — resolved.** `oi_cpu_dep.h` tests `__BIG_ENDIAN__` / `__LITTLE_ENDIAN__` and otherwise
+  **falls back to little-endian**; m68k gcc defines neither, so `-D__BIG_ENDIAN__=1` is required.
+  It is used once (`decoder-private.c:237`). It is needed by the mSBC decoder (HFP microphone),
+  not only by A2DP. The encoder has no byte-order switch and takes native `int16_t` PCM. No other
+  BTstack file tests these macros, so the define is limited to the bluedroid decoder sources.
+- **V-5 — resolved.** Bebbo's m68k ABI: scratch `d0-d1`, `a0-a1`, `fp0-fp1`; preserved `d2-d7`,
+  `a2-a6` (a5 frame pointer when used, a6 library base), `fp2-fp7`; `a7` = SP. `-m68040` means
+  hard float, so gcc may keep values in `fp2-fp7`. `jmp_buf` = return PC, `d2-d7`, `a2-a7`
+  (`movem.l`), `fp2-fp7` (`fmovem.x`, 6 × 12 bytes) and `fpcr`; `longjmp` returns `val ? val : 1`
+  in `d0`. P2's note "fp registers not needed" is superseded (G-8).
