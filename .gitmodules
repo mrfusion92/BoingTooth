@@ -1,3 +1,16 @@
 [submodule "third_party/btstack"]
 	path = third_party/btstack
 	url = https://github.com/bluekitchen/btstack.git
+# Emu68-tools components: only their headers/.sfd files are used (P1 calls the
+# resources). Pinned (git submodule update records the commit):
+#   devicetree.resource 064095a, mailbox.resource b6ed22d, gic400.library b9b0b00
+[submodule "third_party/devicetree.resource"]
+	path = third_party/devicetree.resource
+	url = https://github.com/michalsc/devicetree.resource.git
+[submodule "third_party/mailbox.resource"]
+	path = third_party/mailbox.resource
+	url = https://github.com/michalsc/mailbox.resource.git
+[submodule "third_party/gic400.library"]
+	path = third_party/gic400.library
+	url = https://github.com/michalsc/gic400.library.git
+	branch = emu68rom

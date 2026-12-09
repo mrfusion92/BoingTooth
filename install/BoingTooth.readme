@@ -1,0 +1,90 @@
+Short:        Bluetooth for Amiga with PiStorm + Emu68
+Author:       BoingTooth contributors
+Uploader:     see README.md
+Type:         comm/misc
+Version:      1.0
+Architecture: m68k-amigaos >= 3.1
+Requires:     Emu68, PiStorm, Raspberry Pi with Bluetooth, AHI 4 (audio only)
+Replaces:     none
+
+BoingTooth
+==========
+
+Bluetooth for classic Amiga computers accelerated with PiStorm + Emu68.
+
+BoingTooth drives the Raspberry Pi's own Bluetooth controller (BCM43xx, HCI over
+UART) from pure 68k AmigaOS code. It needs nothing from Emu68 beyond what every
+68k driver already uses.
+
+*** NON-COMMERCIAL USE ONLY ***
+BoingTooth contains BTstack (BlueKitchen GmbH), whose license allows only
+personal, non-commercial use. The BoingTooth binaries may not be sold or bundled
+with products or SD card images for sale, unless BlueKitchen grants a commercial
+license. BoingTooth's own source code is MPL-2.0. See the files LICENSE and
+LICENSE.BTstack.
+
+What works
+----------
+ - Keyboards, mice and gamepads (classic Bluetooth HID and BLE HID), also
+   gamepads as CD32 pads through lowlevel.library.
+ - Bluetooth serial ports: btserial.device (compatible with serial.device).
+ - Audio to Bluetooth headphones through AHI (boingtooth.audio) and the headset
+   microphone.
+ - Preferences program SYS:Prefs/BoingTooth, command C:BoingTooth.
+
+Requirements
+------------
+ - PiStorm with Emu68. AmigaOS 3.1 or newer. AHI 4 or newer for audio.
+ - A Raspberry Pi with Bluetooth (3A+ is the test board; other models are
+   untested).
+ - The chip firmware (.hcd files) is included, unmodified, under the Cypress EULA
+   (LICENSE.cypress); it is not MPL-2.0.
+
+Installation
+------------
+Double-click Install-BoingTooth. By hand: copy Devs/boingtooth.device and
+Devs/btserial.device to DEVS:, Devs/AHI/boingtooth.audio to DEVS:AHI,
+Devs/AudioModes/BOINGTOOTH to DEVS:AudioModes, C/BoingTooth to C:, Prefs/BoingTooth
+to SYS:Prefs; copy Devs/Firmware/BoingTooth/#? to DEVS:Firmware/BoingTooth; add this line to S:User-Startup:
+
+    C:BoingTooth START QUIET
+
+Use
+---
+SYS:Prefs/BoingTooth: Search, select a device, Pair. Settings... has the global
+options, for example "Ctrl+Alt+Del reboots" (Ctrl + Alt + Del reboots the Amiga).
+
+C:BoingTooth:
+    BoingTooth START [WAIT] [TIMEOUT=n] [QUIET] [BAUD=n] [FIRMWARE=file] [SNOOP]
+                     [BTLOG=mask] [RESET] [NOPARK] [NODMA] [NOIRQ] [NOFLOW]
+    BoingTooth STOP [FORCE]
+    BoingTooth INFO
+    BoingTooth LOG [FOLLOW] [TO=file] [LEVEL=error|warn|info|debug]
+    BoingTooth SNOOP ON|OFF [FILE=path]
+Return codes: 0 ok, 5 warning, 10 error, 20 the device cannot be opened.
+
+Serial units are set in ENVARC:BoingTooth/btserial.config (sample: btserial.config).
+
+Limits
+------
+ - Games and demos that hit the hardware directly (most of them, WHDLoad
+   included) do not see Bluetooth keyboards and pads.
+ - Audio only through AHI; Paula audio cannot be captured.
+ - A2DP latency is 150-250 ms. The headset microphone is telephone quality.
+ - Bluetooth works once S:User-Startup has run.
+ - With the Wi-Fi driver active audio may stutter.
+
+Troubleshooting
+---------------
+BoingTooth INFO, BoingTooth LOG, and BoingTooth SNOOP ON (open the file in
+Wireshark). A report should contain the Pi model, the output of INFO and the log.
+
+Status
+------
+The code has not been tested on real hardware at the time of this release
+preparation. It was written with AI assistance (Claude Code).
+
+License
+-------
+MPL-2.0 for BoingTooth's code; BTstack (non-commercial), Bluedroid SBC codec
+(Apache-2.0) and micro-ecc (BSD) as listed in LICENSE.

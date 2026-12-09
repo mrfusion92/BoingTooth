@@ -331,6 +331,7 @@ void  core_post(const struct BTEvent *ev);
 BTErr core_err_from_hci(UBYTE status);
 
 ULONG core_prng(ULONG modulo);                    /* xorshift32; suggested PINs only */
+UBYTE core_kind_of(ULONG cod, UWORD appearance, ULONG profiles);   /* BTKIND_* from CoD / LE appearance / profiles */
 void  core_log_addr(char out[18], const bd_addr_t a);
 
 /* ---- core_devdb.c ------------------------------------------------------------------ */
@@ -392,6 +393,7 @@ void  core_pair_post_authorize(const bd_addr_t a, UBYTE bd_type, const struct Co
 void  core_pair_on_event(const uint8_t *pkt, uint16_t size);
 void  core_pair_on_sm_event(const uint8_t *pkt, uint16_t size);
 void  core_pair_agent_gone(APTR opener);
+void  core_unpair_abort_all(BTErr why);   /* shutdown: completes every queued BTCMD_UNPAIR with why */
 
 /* ---- core_conn.c --------------------------------------------------------------------------- */
 

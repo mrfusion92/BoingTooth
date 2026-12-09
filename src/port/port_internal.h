@@ -11,18 +11,22 @@
  */
 
 #include "port.h"
+#include "common/log.h"
 #include "btstack_run_loop.h"
 #include "btstack_uart.h"
 #include "btstack_control.h"
 #include "btstack_chipset.h"
 #include "btstack_tlv.h"
 #include "hci_dump.h"
+#include "hci_transport.h"
 
 /* port_main.c */
 extern struct PortInfo port_info;               /* live info, written on the BT task only */
 void  port_set_state(UBYTE state);              /* updates info, notifies listeners */
 void  port_notify(UBYTE what, ULONG value);     /* calls every PortListener */
 void  port_fatal(const char *file, UWORD line); /* never returns */
+extern hci_transport_config_uart_t port_uart_config;   /* BTstack keeps the pointer; chipset sets baudrate_main */
+extern ULONG port_user_max_baud;                /* port_set_max_baud(), 0 = no cap */
 
 /* port_runloop.c */
 const btstack_run_loop_t *port_runloop_instance(void);

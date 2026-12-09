@@ -1,0 +1,16 @@
+# build trees
+build/
+build-*/
+cmake-build-*/
+CMakeCache.txt
+CMakeFiles/
+*.o
+*.a
+
+# editors, OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+

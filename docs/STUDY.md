@@ -25,7 +25,7 @@ Standalone project: it does not depend on aga-storm or RGB2RTG and uses none of 
 | D4 | Preferences GUI | GadTools |
 | D5 | Gamepads | Both: optional `lowlevel.library` `ReadJoyPort` patch, enabled in the preferences, plus BoingTooth's own API for pads with more buttons and analog axes |
 | D6 | Gamepad type under ReadJoyPort | CD32 pad (7 buttons + directions) |
-| D7 | Chip firmware | Shipped in the package — **only after** the Cypress/Infineon EULA has been read and allows it (release blocker, see §9) |
+| D7 | Chip firmware | Shipped in the package. **EULA checked (2026-12-09):** the Cypress Wireless Connectivity Devices Driver EULA allows reproducing and distributing the `.hcd` files in object code form solely for use with Cypress chips, which is our case. Files unmodified in `firmware/` with `LICENSE.cypress`, source and hashes in `firmware/README.md`. |
 | D8 | Startup | A command line added to `S:User-Startup` by the installer |
 | D9 | Reboot key combination | **Ctrl + Alt + Del** on a Bluetooth keyboard reboots the Amiga (`ColdReboot()`), like Ctrl-Amiga-Amiga. (Replaces the earlier Ctrl + left GUI + right GUI.) |
 | D10 | Testing | Only on the Pi 3A+; no PC test harness |
@@ -298,8 +298,8 @@ legacy controller), so DMA is the preferred path there. If it works there, it wo
 6. Coexistence with `WiFiPi.device` (same combo chip; separate or shared power depending on the
    model): Wi-Fi and Bluetooth together, and what happens if `WiFiPi.device` re-powers the chip.
 7. Whether SCO over the UART (`0xFC1C`) works on BCM4345C0 for the headset microphone.
-8. **Release blocker for D7:** the Cypress/Infineon firmware EULA must allow redistribution in the
-   package. If it does not, the installer asks the user to copy the files instead.
+8. **D7 firmware EULA — checked, resolved (2026-12-09):** redistribution in object code form is
+   allowed for use with Cypress chips; the files ship unmodified with `LICENSE.cypress`.
 
 ## 10. Design points left for F2
 

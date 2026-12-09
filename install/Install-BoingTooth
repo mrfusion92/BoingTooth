@@ -1,0 +1,149 @@
+; Install-BoingTooth - Installer script (Installer 42 dialect)
+;
+; This Source Code Form is subject to the terms of the Mozilla Public
+; License, v. 2.0. If a copy of the MPL was not distributed with this
+; file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+(set @app-name "BoingTooth")
+(set @default-dest "SYS:")
+
+; ---- requirements ---------------------------------------------------------------
+
+(if (< (/ (getversion) 65536) 40)
+    (abort "BoingTooth needs AmigaOS 3.1 (Kickstart 40) or newer.")
+)
+
+(welcome "BoingTooth: Bluetooth for classic Amigas with PiStorm + Emu68.")
+(complete 0)
+
+(if (= (getversion "devicetree.resource" (resource)) 0)
+    (message "Emu68 was not detected. BoingTooth works only under Emu68 on a PiStorm. "
+             "Installation can continue.")
+)
+
+; ---- license of BTstack -----------------------------------------------------------
+
+(if (= 0 (askbool
+        (prompt "BoingTooth uses BTstack (BlueKitchen GmbH). Its license allows only "
+                "personal, non-commercial use: BoingTooth may not be sold or bundled with "
+                "products for sale. The full texts are in the Docs drawer.\n\n"
+                "Do you accept?")
+        (help "See Docs/LICENSE.BTstack.")
+        (choices "Accept" "Cancel")
+    ))
+    (abort "Installation cancelled.")
+)
+(complete 10)
+
+; ---- the devices --------------------------------------------------------------------
+
+(copylib
+    (prompt "Installing boingtooth.device")
+    (help @copylib-help)
+    (source "Devs/boingtooth.device")
+    (dest "DEVS:")
+    (confirm)
+)
+(complete 25)
+
+(copylib
+    (prompt "Installing btserial.device (Bluetooth serial port)")
+    (help @copylib-help)
+    (source "Devs/btserial.device")
+    (dest "DEVS:")
+    (confirm)
+)
+(complete 35)
+
+; ---- AHI audio ------------------------------------------------------------------------
+
+(if (exists "DEVS:ahi.device")
+    (
+        (if (exists "Devs/AHI/boingtooth.audio")
+            (
+                (makedir "DEVS:AHI")
+                (copylib
+                    (prompt "Installing the AHI driver boingtooth.audio")
+                    (help @copylib-help)
+                    (source "Devs/AHI/boingtooth.audio")
+                    (dest "DEVS:AHI")
+                )
+                (makedir "DEVS:AudioModes")
+                (copyfiles
+                    (prompt "Installing the AHI mode file")
+                    (help @copyfiles-help)
+                    (source "Devs/AudioModes/BOINGTOOTH")
+                    (dest "DEVS:AudioModes")
+                )
+            )
+        )
+    )
+    (message "AHI is not installed: Bluetooth audio is skipped. Install AHI and run this "
+             "installer again to add it.")
+)
+(complete 50)
+
+; ---- command and preferences --------------------------------------------------------------
+
+(copylib
+    (prompt "Installing the command C:BoingTooth")
+    (help @copylib-help)
+    (source "C/BoingTooth")
+    (dest "C:")
+)
+(copyfiles
+    (prompt "Installing the preferences program")
+    (help @copyfiles-help)
+    (source "Prefs/BoingTooth")
+    (dest "SYS:Prefs")
+    (infos)
+)
+(makedir "ENVARC:BoingTooth")
+(makedir "ENV:BoingTooth")
+(complete 65)
+
+; ---- chip firmware (unmodified, Cypress EULA) ---------------------------
+
+(makedir "DEVS:Firmware")
+(makedir "DEVS:Firmware/BoingTooth")
+(copyfiles
+    (prompt "Installing the Bluetooth chip firmware (Cypress EULA, see Docs/LICENSE.cypress)")
+    (help @copyfiles-help)
+    (source "Devs/Firmware/BoingTooth")
+    (dest "DEVS:Firmware/BoingTooth")
+    (all)
+)
+(complete 75)
+
+; ---- documents ----------------------------------------------------------------------------------
+
+(set #docs
+    (askdir
+        (prompt "Where should the BoingTooth documents go? A drawer \"BoingTooth\" is "
+                "created there.")
+        (help @askdir-help)
+        (default @default-dest)
+    )
+)
+(makedir (tackon #docs "BoingTooth"))
+(copyfiles
+    (prompt "Installing the documents")
+    (help @copyfiles-help)
+    (source "Docs")
+    (dest (tackon #docs "BoingTooth"))
+    (all)
+)
+(complete 90)
+
+; ---- start at boot --------------------------------------------------------------------------------
+
+(startup "BoingTooth"
+    (prompt "Add BoingTooth to S:User-Startup so that Bluetooth starts at boot?")
+    (help @startup-help)
+    (command "C:BoingTooth START QUIET\n")
+)
+(complete 100)
+
+(exit "BoingTooth is installed. Reboot, then pair your devices with SYS:Prefs/BoingTooth. "
+      "Ctrl+Alt+Del reboots the Amiga (switch it off in the preferences if you do not "
+      "want that).")

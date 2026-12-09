@@ -176,6 +176,22 @@ void  ser_rpn_to_cfg(const uint8_t *packet, struct BTRfcPortCfg *cfg);
 void  ser_post_state(const struct SerChannel *ch, UBYTE state, BTErr reason);
 void  ser_post_incoming(const struct SerChannel *ch);
 
+/*
+ * Completion of requests. Every P5 completion goes through ser_reply(): BTstack
+ * may call back into ser_packet_handler() while a handler is still running
+ * (rfcomm_request_can_send_now_event, the SDP query registration), and a
+ * handler must not dev_reply() its own request and then return DEV_HELD.
+ * ser_cur_begin()/ser_cur_end() bracket each command handler: a reply issued
+ * for the request being handled is turned into the handler's return value.
+ */
+void  ser_reply(struct IOBTReq *io, BTErr err);
+void  ser_cur_begin(struct IOBTReq *io);
+LONG  ser_cur_end(LONG r);
+
+/* Hands the open reply (handle, peer, channel data) to the owner of a channel
+   that is OPEN with open_req set, stops its timer and posts BTEV_RFC_STATE. */
+void  ser_chan_complete_open(struct SerChannel *ch);
+
 /* ---- ser_spp.c: SPP server, incoming policy, outgoing connect ------------ */
 
 BTErr ser_spp_init(void);                        /* registers the RFCOMM service and the profile */

@@ -112,7 +112,7 @@ struct HidDev {
     UBYTE  index;                        /* 0..HID_MAX_DEVS-1, stable while connected */
     UBYTE  incoming;
     bd_addr_t addr;
-    UBYTE  addr_type;                    /* BTADDR_* (BTADDR_CLASSIC for classic) */
+    UBYTE  addr_type;                    /* BTstack bd_addr_type_t (BD_ADDR_TYPE_ACL for classic), as core.h wants */
     UBYTE  protocol;                     /* hid_protocol_mode_t in use       */
     hci_con_handle_t con_handle;
     UWORD  cid;                          /* hid_cid or hids_cid              */
@@ -154,6 +154,13 @@ struct HidDev {
 };
 
 extern struct HidDev hid_devs[HID_MAX_DEVS];
+extern const struct CoreProfile hid_profile;    /* "HID"  (classic) */
+extern const struct CoreProfile hogp_profile;   /* "HOGP" (LE)      */
+
+/* Per-device settings kept through core_device_set_setting(), key CORE_4CC. */
+#define HID_SET_HVID   CORE_4CC('H', 'V', 'I', 'D')   /* vendor << 16 | product */
+#define HID_SET_HVER   CORE_4CC('H', 'V', 'E', 'R')   /* version                */
+#define HID_SET_HINC   CORE_4CC('H', 'I', 'N', 'C')   /* 1: the device connects to us itself */
 
 /*
  * Descriptor data is never cached as a pointer: BTstack compacts its

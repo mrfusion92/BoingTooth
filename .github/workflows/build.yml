@@ -1,0 +1,89 @@
+name: Build
+
+on: [push, pull_request]
+
+env:
+  BUILD_TYPE: Release
+  # The BTstack pin. Moving it is deliberate: change it here and in the submodule together.
+  BTSTACK_PIN: 80847419689c627717684551d3dde0e8c47299cf
+  # AHI developer files (m68k-amigaos-ahidev.lha, Aminet driver/audio)
+  AHI_SDK_URL: https://aminet.net/driver/audio/m68k-amigaos-ahidev.lha
+  AHI_SDK_SHA256: de3571879210ad9ca179fbbc7a8c0591dfd0b673d6785657d8796fc1d7a147ec
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: amigadev/crosstools:m68k-amigaos
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        submodules: 'recursive'
+
+    - name: Whitelist the repo
+      run: git config --global --add safe.directory '*'
+
+    - name: Check the BTstack pin and that BTstack is unmodified
+      shell: bash
+      run: |
+        test "$(git -C third_party/btstack rev-parse HEAD)" = "$BTSTACK_PIN"
+        test -z "$(git -C third_party/btstack status --porcelain)"
+
+    - name: Install the AHI developer files
+      shell: bash
+      run: |
+        apt-get update && apt-get install -y --no-install-recommends lhasa patch zip curl
+        mkdir -p "$RUNNER_TEMP/ahisdk-dl" "$RUNNER_TEMP/ahisdk"
+        curl -fsSL -o "$RUNNER_TEMP/ahisdk-dl/ahidev.lha" "$AHI_SDK_URL"
+        echo "$AHI_SDK_SHA256  $RUNNER_TEMP/ahisdk-dl/ahidev.lha" | sha256sum -c -
+        lha xqw="$RUNNER_TEMP/ahisdk" "$RUNNER_TEMP/ahisdk-dl/ahidev.lha"
+        ahi_h="$(find "$RUNNER_TEMP/ahisdk" -path '*devices/ahi.h' | head -n 1)"
+        test -n "$ahi_h"
+        echo "AHI_INC=$(dirname "$(dirname "$ahi_h")")" >> "$GITHUB_ENV"
+
+    - name: Configure
+      shell: bash
+      run: >
+        cmake -B${{runner.workspace}}/build -S$GITHUB_WORKSPACE
+        -DM68K_CPU=custom -DM68K_FPU=custom -DM68K_CRT=custom
+        -DCMAKE_BUILD_TYPE=$BUILD_TYPE
+        -DAHI_SDK_INCLUDE_DIR="$AHI_INC"
+        -DCMAKE_INSTALL_PREFIX:PATH=${{runner.workspace}}/install
+
+    - name: Build
+      shell: bash
+      run: cmake --build ${{runner.workspace}}/build --config $BUILD_TYPE -j$(nproc)
+
+    - name: Install
+      shell: bash
+      run: cmake --build ${{runner.workspace}}/build --config $BUILD_TYPE --target install
+
+    - name: Sizes
+      shell: bash
+      run: find ${{runner.workspace}}/install -type f -exec ls -l {} \;
+
+    - name: Archive
+      shell: bash
+      run: cd ${{runner.workspace}}/install && zip -r ../BoingTooth.zip BoingTooth
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: BoingTooth
+        path: ${{runner.workspace}}/BoingTooth.zip
+        retention-days: 7
+
+  release:
+    runs-on: ubuntu-latest
+    needs: build
+    if: github.ref_type == 'tag'
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/download-artifact@v4
+      with:
+        name: BoingTooth
+        path: ${{runner.workspace}}/uploads
+    - uses: softprops/action-gh-release@v2
+      with:
+        files: "${{runner.workspace}}/uploads/**"
+        body: "Non-commercial use only (BTstack license). Includes the Cypress firmware files (Cypress EULA)."

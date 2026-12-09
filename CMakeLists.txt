@@ -1,0 +1,187 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+cmake_minimum_required(VERSION 3.14.0)
+project(BoingTooth VERSION 1.0.0 LANGUAGES C ASM)
+
+include(cmake/verstring.cmake)
+include(cmake/btstack_patches.cmake)
+include(cmake/sfd_headers.cmake)
+
+set(AHI_SDK_INCLUDE_DIR "" CACHE PATH "Include root of the AHI developer files (contains devices/ahi.h)")
+option(BT_WERROR "Treat warnings in BoingTooth's own code as errors" ON)
+
+# ---- Emu68-tools components: headers only ---------------------------------------
+# devicetree.resource and mailbox.resource ship .sfd files; gic400.library ships
+# ready headers in include/.
+set(BT_TP ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
+file(GLOB bt_dt_sfd   "${BT_TP}/devicetree.resource/sfd/*.sfd")
+file(GLOB bt_mbox_sfd "${BT_TP}/mailbox.resource/sfd/*.sfd")
+if(NOT bt_dt_sfd OR NOT bt_mbox_sfd OR NOT EXISTS ${BT_TP}/gic400.library/include)
+    message(FATAL_ERROR "Emu68-tools components missing: run 'git submodule update --init --recursive'")
+endif()
+list(GET bt_dt_sfd 0 bt_dt_sfd)
+list(GET bt_mbox_sfd 0 bt_mbox_sfd)
+bt_sfd_headers(devicetree ${bt_dt_sfd}   ${CMAKE_BINARY_DIR}/gen/devicetree)
+bt_sfd_headers(mailbox    ${bt_mbox_sfd} ${CMAKE_BINARY_DIR}/gen/mailbox)
+add_library(bt_gic400_headers INTERFACE)
+target_include_directories(bt_gic400_headers INTERFACE ${BT_TP}/gic400.library/include)
+
+# ---- flags -------------------------------------------------------------------------
+set(BT_CFLAGS  -Os -m68040 -fomit-frame-pointer -fno-common -ffreestanding)
+set(BT_CONLY   -std=gnu99)
+set(BT_WARN    -Wall -Wextra)
+if(BT_WERROR)
+    list(APPEND BT_WARN -Werror)
+endif()
+set(BT_LDFLAGS -s -ffreestanding -nostdlib -nostartfiles -Wl,-e,_start)
+set(CMAKE_ASM_FLAGS "${CMAKE_ASM_FLAGS} -m68040")
+
+# per-language compile options: C only flags must not reach the assembler
+function(bt_options TARGET)
+    target_compile_options(${TARGET} PRIVATE
+        ${BT_CFLAGS} $<$<COMPILE_LANGUAGE:C>:${BT_CONLY}>)
+endfunction()
+
+# ---- package source lists --------------------------------------------------------
+include(src/device/sources.cmake)
+include(src/hw/sources.cmake)
+include(src/port/sources.cmake)
+include(src/core/sources.cmake)
+include(src/hid/sources.cmake)
+include(src/input/sources.cmake)
+include(src/serial/sources.cmake)
+include(src/audio/sources.cmake)
+include(btserial/sources.cmake)
+include(ahi/sources.cmake OPTIONAL)
+
+# ---- libc subset (every binary) ----------------------------------------------------
+add_library(btcommon STATIC src/common/libc_min.c src/common/setjmp.S)
+bt_options(btcommon)
+target_compile_options(btcommon PRIVATE -fno-builtin -fno-tree-loop-distribute-patterns ${BT_WARN})
+target_include_directories(btcommon PUBLIC src/common include)
+
+# ---- BTstack (never modified; patched copies of some files, see cmake/) ---------------
+bt_patch_btstack(BTSTACK_SOURCES "${BTSTACK_PATCHED_FILES}"
+                 ${BT_TP}/btstack ${CMAKE_SOURCE_DIR}/patches/btstack
+                 ${CMAKE_BINARY_DIR}/btstack_patched)
+add_library(btstack STATIC ${BTSTACK_SOURCES})
+bt_options(btstack)
+target_compile_options(btstack PRIVATE -Wall -fno-builtin)
+target_compile_definitions(btstack PUBLIC ${BTSTACK_DEFINES})
+target_include_directories(btstack PUBLIC ${BTSTACK_INCLUDE_DIRS} src/port src/common include)
+if(BT_PATCHED_INCLUDE_DIRS)
+    target_include_directories(btstack PRIVATE ${BT_PATCHED_INCLUDE_DIRS})
+endif()
+
+# ---- boingtooth.device ----------------------------------------------------------------
+bt_verstring(DEV_VER "boingtooth.device")
+add_executable(boingtooth.device
+    ${DEV_START_SOURCE}
+    ${DEV_SOURCES} ${COMMON_DEVICE_SOURCES}
+    ${HW_SOURCES} ${PORT_SOURCES} ${CORE_SOURCES} ${HID_SOURCES} ${INPUT_SOURCES}
+    ${SER_SOURCES} ${AUD_SOURCES}
+    ${DEV_END_SOURCE})
+bt_options(boingtooth.device)
+target_compile_options(boingtooth.device PRIVATE ${BT_WARN})
+target_compile_definitions(boingtooth.device PRIVATE ${DEV_VER_DEFINES})
+target_include_directories(boingtooth.device PRIVATE src src/device src/common include)
+target_link_options(boingtooth.device PRIVATE ${BT_LDFLAGS})
+target_link_libraries(boingtooth.device btstack btcommon
+                      bt_devicetree_headers bt_mailbox_headers bt_gic400_headers amiga gcc)
+foreach(gen bt_devicetree_headers_gen bt_mailbox_headers_gen)
+    if(TARGET ${gen})
+        add_dependencies(boingtooth.device ${gen})
+    endif()
+endforeach()
+set_target_properties(boingtooth.device PROPERTIES SUFFIX "")
+
+# ---- btserial.device (P5) -------------------------------------------------------------------
+bt_verstring(SERDEV_VER "btserial.device")
+add_executable(btserial.device ${BTSERIAL_SOURCES})
+bt_options(btserial.device)
+target_compile_options(btserial.device PRIVATE ${BT_WARN})
+target_compile_definitions(btserial.device PRIVATE ${SERDEV_VER_DEFINES})
+target_include_directories(btserial.device PRIVATE src src/common btserial include)
+target_link_options(btserial.device PRIVATE ${BT_LDFLAGS})
+target_link_libraries(btserial.device btcommon amiga gcc)
+set_target_properties(btserial.device PROPERTIES SUFFIX "")
+
+# ---- boingtooth.audio (P6), only if its source list exists ---------------------------------
+if(AHI_SOURCES)
+    bt_verstring(AUDDEV_VER "boingtooth.audio")
+    add_executable(boingtooth.audio ${AHI_SOURCES} ${AHI_CODEC_SOURCES})
+    bt_options(boingtooth.audio)
+    target_compile_options(boingtooth.audio PRIVATE ${BT_WARN})
+    target_compile_definitions(boingtooth.audio PRIVATE ${AUDDEV_VER_DEFINES} ${AHI_DEFINES})
+    target_include_directories(boingtooth.audio PRIVATE src src/common ahi include ${AHI_INCLUDE_DIRS})
+    if(AHI_SDK_INCLUDE_DIR)
+        target_include_directories(boingtooth.audio SYSTEM PRIVATE ${AHI_SDK_INCLUDE_DIR})
+    endif()
+    target_link_options(boingtooth.audio PRIVATE ${BT_LDFLAGS})
+    target_link_libraries(boingtooth.audio btcommon amiga gcc)
+    set_target_properties(boingtooth.audio PROPERTIES SUFFIX "")
+
+    # AHI mode file: raw bytes of the assembler source
+    if(AHI_MODEFILE_SOURCE)
+        add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/BOINGTOOTH
+            COMMAND ${CMAKE_C_COMPILER} -m68040 -c -x assembler-with-cpp ${AHI_MODEFILE_SOURCE}
+                    -o ${CMAKE_BINARY_DIR}/modefile.o
+            COMMAND ${CMAKE_OBJCOPY} -O binary ${CMAKE_BINARY_DIR}/modefile.o ${CMAKE_BINARY_DIR}/BOINGTOOTH
+            DEPENDS ${AHI_MODEFILE_SOURCE}
+            COMMENT "AHI mode file BOINGTOOTH"
+            VERBATIM)
+        add_custom_target(ahi_modefile ALL DEPENDS ${CMAKE_BINARY_DIR}/BOINGTOOTH)
+    endif()
+endif()
+
+# ---- C:BoingTooth and SYS:Prefs/BoingTooth (same output name, separate directories) -------------
+bt_verstring(CLI_VER "BoingTooth")
+add_executable(bt_cli tools/startup.c tools/boingtooth.c tools/btclient.c)
+bt_options(bt_cli)
+target_compile_options(bt_cli PRIVATE ${BT_WARN})
+target_compile_definitions(bt_cli PRIVATE ${CLI_VER_DEFINES})
+target_include_directories(bt_cli PRIVATE tools src/common include)
+target_link_options(bt_cli PRIVATE ${BT_LDFLAGS})
+target_link_libraries(bt_cli btcommon amiga gcc)
+set_target_properties(bt_cli PROPERTIES OUTPUT_NAME BoingTooth SUFFIX ""
+                      RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/C)
+
+bt_verstring(PREFS_VER "BoingTooth Preferences")
+add_executable(bt_prefs tools/startup.c tools/btclient.c prefs/main.c prefs/layout.c
+               prefs/gui.c prefs/devlist.c prefs/btio.c prefs/pairdlg.c prefs/devwin.c
+               prefs/setwin.c)
+bt_options(bt_prefs)
+target_compile_options(bt_prefs PRIVATE ${BT_WARN})
+target_compile_definitions(bt_prefs PRIVATE ${PREFS_VER_DEFINES})
+target_include_directories(bt_prefs PRIVATE prefs tools src/common include)
+target_link_options(bt_prefs PRIVATE ${BT_LDFLAGS})
+target_link_libraries(bt_prefs btcommon amiga gcc)
+set_target_properties(bt_prefs PROPERTIES OUTPUT_NAME BoingTooth SUFFIX ""
+                      RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/Prefs)
+
+# ---- installation tree = the archive layout (prefix BoingTooth/) ------------------------------
+install(PROGRAMS $<TARGET_FILE:boingtooth.device> $<TARGET_FILE:btserial.device>
+        DESTINATION BoingTooth/Devs)
+if(TARGET boingtooth.audio)
+    install(PROGRAMS $<TARGET_FILE:boingtooth.audio> DESTINATION BoingTooth/Devs/AHI)
+    if(AHI_MODEFILE_SOURCE)
+        install(FILES ${CMAKE_BINARY_DIR}/BOINGTOOTH DESTINATION BoingTooth/Devs/AudioModes)
+    endif()
+endif()
+install(PROGRAMS $<TARGET_FILE:bt_cli> DESTINATION BoingTooth/C)
+install(PROGRAMS $<TARGET_FILE:bt_prefs> DESTINATION BoingTooth/Prefs)
+install(FILES prefs/BoingTooth.info DESTINATION BoingTooth/Prefs)
+install(FILES install/Install-BoingTooth install/Install-BoingTooth.info DESTINATION BoingTooth)
+install(FILES README.md LICENSE install/BoingTooth.readme install/btserial.config
+        DESTINATION BoingTooth/Docs)
+install(FILES third_party/btstack/LICENSE DESTINATION BoingTooth/Docs RENAME LICENSE.BTstack)
+install(FILES third_party/btstack/3rd-party/micro-ecc/LICENSE.txt
+        DESTINATION BoingTooth/Docs RENAME LICENSE.micro-ecc)
+install(FILES install/licenses/Apache-2.0.txt DESTINATION BoingTooth/Docs RENAME LICENSE.Apache-2.0)
+# Chip firmware (unmodified, Cypress EULA, not MPL-2.0): firmware/ of the repository
+install(DIRECTORY firmware/ DESTINATION BoingTooth/Devs/Firmware/BoingTooth
+        FILES_MATCHING PATTERN "*.hcd" PATTERN "LICENSE.cypress")
+install(FILES firmware/LICENSE.cypress DESTINATION BoingTooth/Docs)
+install(FILES firmware/README.md DESTINATION BoingTooth/Docs RENAME Firmware-README.md)
