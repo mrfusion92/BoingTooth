@@ -43,8 +43,8 @@ Files the driver creates at run time: `ENV:`/`ENVARC:BoingTooth/BoingTooth.prefs
 
 ### 1.2 Prerequisites
 
-- PiStorm with Emu68 that provides `devicetree.resource` and `mailbox.resource` (the installer
-  warns if `devicetree.resource` is missing; without `mailbox.resource` the log says
+- PiStorm with Emu68 that provides `devicetree.resource` and `mailbox.resource` (without
+  `devicetree.resource` or `mailbox.resource` the log says
   "mailbox.resource not found"). Write down the Emu68 version shown at boot.
 - AmigaOS 3.1 or newer. AHI 4 or newer installed **before** the installer for tests 9–10.
 - **`WiFiPi.device` off** until test 11: do not start the network stack or anything else that opens

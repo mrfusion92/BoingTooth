@@ -15,11 +15,8 @@
 
 (welcome "BoingTooth: Bluetooth for classic Amigas with PiStorm + Emu68.")
 (complete 0)
-
-(if (= (getversion "devicetree.resource" (resource)) 0)
-    (message "Emu68 was not detected. BoingTooth works only under Emu68 on a PiStorm. "
-             "Installation can continue.")
-)
+; no Emu68 check here: (getversion ... (resource)) needs Installer 43.3, AmigaOS 3.1 has 42.
+; Without Emu68 the device itself says so ("BoingTooth INFO").
 
 ; ---- license of BTstack -----------------------------------------------------------
 
