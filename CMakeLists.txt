@@ -145,7 +145,7 @@ endif()
 
 # ---- C:BoingTooth and SYS:Prefs/BoingTooth (same output name, separate directories) -------------
 bt_verstring(CLI_VER "BoingTooth")
-add_executable(bt_cli tools/startup.c tools/boingtooth.c tools/btclient.c)
+add_executable(bt_cli tools/entry.S tools/startup.c tools/boingtooth.c tools/btclient.c)
 bt_options(bt_cli)
 target_compile_options(bt_cli PRIVATE ${BT_WARN})
 target_compile_definitions(bt_cli PRIVATE ${CLI_VER_DEFINES})
@@ -156,7 +156,7 @@ set_target_properties(bt_cli PROPERTIES OUTPUT_NAME BoingTooth SUFFIX ""
                       RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/C)
 
 bt_verstring(PREFS_VER "BoingTooth Preferences")
-add_executable(bt_prefs tools/startup.c tools/btclient.c prefs/main.c prefs/layout.c
+add_executable(bt_prefs tools/entry.S tools/startup.c tools/btclient.c prefs/main.c prefs/layout.c
                prefs/gui.c prefs/devlist.c prefs/btio.c prefs/pairdlg.c prefs/devwin.c
                prefs/setwin.c)
 bt_options(bt_prefs)
