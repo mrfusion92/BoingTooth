@@ -130,10 +130,10 @@ static void rec_deliver(struct BtaDriver *d)
         msg.ahirm_Type = AHIST_S16S;
         msg.ahirm_Buffer = d->recbuf[d->rec_cur];
         msg.ahirm_Length = d->rec_frames;
-        ObtainSemaphore(&d->hooklock);
+        Forbid();                           /* see bta_Disable() */
         if (d->active & AHISF_RECORD)
             CallHookPkt(ac->ahiac_SamplerFunc, ac, &msg);
-        ReleaseSemaphore(&d->hooklock);
+        Permit();
         d->rec_cur ^= 1;
     }
     d->rec_frames = 0;

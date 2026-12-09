@@ -121,7 +121,6 @@ ULONG bta_AllocAudio(struct TagItem *tags, struct AHIAudioCtrlDrv *ac)
     d->sig_ack = -1;
     d->out_volume = FIXED_ONE;
     d->in_gain = FIXED_ONE;
-    InitSemaphore(&d->hooklock);
     ac->ahiac_DriverData = d;
 
     /* buffer sizes the mixer may be asked for */
@@ -203,14 +202,20 @@ void bta_FreeAudio(struct AHIAudioCtrlDrv *ac)
 /* Disable / Enable                                                         */
 /* ---------------------------------------------------------------------- */
 
+/* The driver task calls the AHI hooks under Forbid(), so Forbid() here keeps
+   them out like Disable() keeps out an interrupt. A semaphore can deadlock: the
+   caller holds an AHI lock and waits for the hook, the hook (AHI_SetSound...)
+   waits for that AHI lock (AHI prefs hung on the test tone). */
 void bta_Disable(struct AHIAudioCtrlDrv *ac)
 {
-    ObtainSemaphore(&drv(ac)->hooklock);
+    UNUSED(ac);
+    Forbid();
 }
 
 void bta_Enable(struct AHIAudioCtrlDrv *ac)
 {
-    ReleaseSemaphore(&drv(ac)->hooklock);
+    UNUSED(ac);
+    Permit();
 }
 
 /* ---------------------------------------------------------------------- */
@@ -247,10 +252,8 @@ void bta_Stop(ULONG flags, struct AHIAudioCtrlDrv *ac)
         off |= BTA_REQ_PLAY_OFF;
     if (flags & AHISF_RECORD)
         off |= BTA_REQ_REC_OFF;
+    /* hooks run under Forbid(): none is running now, and none is called after this */
     d->active &= (UWORD)~(flags & (AHISF_PLAY | AHISF_RECORD));
-    /* wait for a hook that is running right now: afterwards none is called */
-    ObtainSemaphore(&d->hooklock);
-    ReleaseSemaphore(&d->hooklock);
     if (off != 0)
         ctl_signal(d, off);
 }

@@ -108,7 +108,7 @@ static BOOL due(ULONG now, ULONG when)
 /* AHI hooks and the PCM FIFO                                               */
 /* ---------------------------------------------------------------------- */
 
-/* Runs the AHI player and mixer under hooklock and appends one buffer of
+/* Runs the AHI player and mixer under Forbid() and appends one buffer of
    stereo S16 at the mixing rate to the FIFO (silence when not playing). */
 static BOOL mix_one(struct BtaDriver *d)
 {
@@ -123,14 +123,14 @@ static BOOL mix_one(struct BtaDriver *d)
     if (d->fifo_size - (d->fifo_wr - d->fifo_rd) < bs)
         return FALSE;
 
-    ObtainSemaphore(&d->hooklock);
+    Forbid();                               /* see bta_Disable() */
     if ((d->active & AHISF_PLAY) && ac->ahiac_MixerFunc != NULL) {
         if (ac->ahiac_PlayerFunc != NULL)
             CallHookPkt(ac->ahiac_PlayerFunc, ac, NULL);
         CallHookPkt(ac->ahiac_MixerFunc, ac, d->mixbuf);
         playing = TRUE;
     }
-    ReleaseSemaphore(&d->hooklock);
+    Permit();
 
     wr = d->fifo_wr;
     for (i = 0; i < bs; i++) {

@@ -161,7 +161,6 @@ struct BtaDriver {
     BYTE                    sig_ack;           /* task -> creator: start-up, Stop ack, exit */
     UBYTE                   task_ok;
     UBYTE                   pad0;
-    struct SignalSemaphore  hooklock;          /* AHIsub_Disable/Enable; held while an AHI hook runs */
     volatile UWORD          req_flags;         /* BTA_REQ_* */
     volatile UWORD          active;            /* AHISF_PLAY | AHISF_RECORD as running */
     volatile ULONG          out_volume;        /* Fixed 16.16, from HardwareControl */
@@ -275,7 +274,7 @@ void  bta_task_entry(void);                       /* slave task body (tc_UserDat
 ULONG bta_now_ms(struct BtaDriver *d);
 
 /* Fills the FIFO with at least 'frames' stereo S16 frames at MixFreq by
-   running the AHI player and mixer hooks under hooklock (bta_task.c). Silence
+   running the AHI player and mixer hooks under Forbid() (bta_task.c). Silence
    if no playback is active. */
 void  bta_mix(struct BtaDriver *d, ULONG frames);
 
