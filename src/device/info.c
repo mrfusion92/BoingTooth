@@ -48,7 +48,7 @@ static void fill_hw(struct BTInfo *bi, const struct HWInfo *hw)
     bi->bi_RxErrors = hw->stats.rx_overrun + hw->stats.rx_framing +
                       hw->stats.rx_parity + hw->stats.rx_break;
     if (hw->model_name)
-        put_str(bi->bi_Model, sizeof(bi->bi_Model), hw->model_name);
+        put_str(bi->bi_Model, sizeof(bi->bi_Model), (const char *)hw->model_name);
 }
 
 static void fill_port(struct BTInfo *bi, const struct PortInfo *pi, const struct HWInfo *hw, BOOL have_hw)

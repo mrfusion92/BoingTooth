@@ -31,7 +31,7 @@ struct LogRec {
     char  text[4];
 };
 
-volatile UBYTE log_level = BTLOG_INFO;
+volatile LONG  log_level = BTLOG_INFO;
 
 static UBYTE  ring[BT_LOG_RING_SIZE] __attribute__((aligned(4)));
 static ULONG  r_head, r_tail, r_used;

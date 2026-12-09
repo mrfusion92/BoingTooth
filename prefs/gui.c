@@ -70,14 +70,14 @@ static void set_checked(UWORD id, BOOL on)
         GT_SetGadgetAttrs(gad[id], gui_window, NULL, GTCB_Checked, on, TAG_DONE);
 }
 
-void gui_message(CONST_STRPTR text)
+void gui_message(const char *text)
 {
     strncpy(msgbuf, (const char *)text, sizeof(msgbuf) - 1);
     msgbuf[sizeof(msgbuf) - 1] = 0;
     set_text(G_MESSAGE, msgbuf);
 }
 
-static void message_err(CONST_STRPTR what, BYTE err)
+static void message_err(const char *what, BYTE err)
 {
     snprintf(msgbuf, sizeof(msgbuf), "%s: %s", (const char *)what, (const char *)btc_errtext(err));
     set_text(G_MESSAGE, msgbuf);
@@ -163,7 +163,7 @@ void gui_block(BOOL on)
 /* ---- opening -------------------------------------------------------------- */
 
 static struct Gadget *mk(UWORD kind, struct Gadget *prev, UWORD x, UWORD y, UWORD w, UWORD h,
-                         CONST_STRPTR label, UWORD id, ULONG flags, struct TextAttr *ta,
+                         const char *label, UWORD id, ULONG flags, struct TextAttr *ta,
                          struct TagItem *tags)
 {
     struct NewGadget ng;

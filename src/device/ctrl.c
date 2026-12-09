@@ -53,7 +53,7 @@ static void power_waiters(UBYTE state, BOOL timeout_check)
     struct Node *n, *next;
     ULONG now = port_time_ms();
 
-    for (n = db->db_Held.mlh_Head; n->ln_Succ; n = next) {
+    for (n = db->db_Held.lh_Head; n->ln_Succ; n = next) {
         struct IOBTReq *io = (struct IOBTReq *)n;
         BOOL want_on = io->iobt_Req.io_Length != 0;
 
@@ -299,7 +299,7 @@ static LONG cmd_setname(struct IOBTReq *io)
         return BTERR_BADPARAM;
     strncpy(name, src, sizeof(name) - 1);
     name[sizeof(name) - 1] = 0;
-    return core_set_name(name);
+    return core_set_name((CONST_STRPTR)name);
 }
 
 static LONG cmd_setscan(struct IOBTReq *io)
@@ -320,7 +320,7 @@ static LONG cmd_snoop(struct IOBTReq *io)
 
         if (strlen(path) >= sizeof(((struct BTConfig *)0)->bc_SnoopFile))
             return BTERR_BADPARAM;
-        cfg_set_snoop_file(path);
+        cfg_set_snoop_file((CONST_STRPTR)path);
         err = port_set_snoop_path(path);
         if (err != BT_OK)
             return err;

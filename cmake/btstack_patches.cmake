@@ -54,7 +54,10 @@ function(bt_patch_btstack SOURCES_VAR PATCHED_FILES BTSTACK_DIR PATCH_DIR OUT_DI
         file(RELATIVE_PATH rel "${BTSTACK_DIR}" "${abs}")
         get_filename_component(reldir "${rel}" DIRECTORY)
         get_filename_component(origdir "${abs}" DIRECTORY)
-        file(COPY "${abs}" DESTINATION "${OUT_DIR}/${reldir}")
+        # copy with LF line endings: a checkout with core.autocrlf has CRLF, the patches have LF
+        file(READ "${abs}" bt_text)
+        string(REPLACE "\r\n" "\n" bt_text "${bt_text}")
+        file(WRITE "${OUT_DIR}/${rel}" "${bt_text}")
         list(APPEND bt_inc "${origdir}")
         list(APPEND bt_new_sources "${OUT_DIR}/${rel}")
     endforeach()

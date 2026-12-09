@@ -63,8 +63,8 @@ UWORD  lay_x(UWORD cols);               /* cols characters of the screen font */
 UWORD  lay_y(UWORD rows);               /* rows text lines of the screen font */
 UWORD  lay_fx(UWORD cols);              /* the same for the fixed font        */
 UWORD  lay_fy(UWORD rows);
-UWORD  lay_button_w(CONST_STRPTR label);    /* label width + padding          */
-UWORD  lay_text_w(CONST_STRPTR label);      /* label width, no padding        */
+UWORD  lay_button_w(const char *label);    /* label width + padding          */
+UWORD  lay_text_w(const char *label);      /* label width, no padding        */
 
 /* ---- devlist.c: device list model ---------------------------------------- */
 
@@ -123,7 +123,7 @@ void   bio_long_abort(void);
 
 /* Short synchronous commands (DoIO); each returns io_Error. */
 BYTE   bio_pairreply(const UBYTE addr[6], ULONG accept, ULONG passkey,
-                     CONST_STRPTR pin, ULONG request_id);
+                     const char *pin, ULONG request_id);
 BYTE   bio_list(void);                  /* LISTPAIRED(PAIRED|CONNECTED), grows the buffer */
 BYTE   bio_getinfo(struct BTInfo *info);
 BYTE   bio_getconfig(struct BTConfig *cfg, ULONG which);
@@ -142,7 +142,7 @@ void   gui_handle_idcmp(void);
 void   gui_on_event(const struct BTEvent *ev);
 void   gui_on_search_done(LONG found, BYTE err);
 void   gui_on_long_done(UWORD cmd, BYTE err);
-void   gui_message(CONST_STRPTR text);          /* the message line           */
+void   gui_message(const char *text);          /* the message line           */
 void   gui_refresh_status(void);                /* status line and checkboxes */
 void   gui_refresh_list(void);                  /* detach/attach the labels   */
 void   gui_block(BOOL on);                      /* modal state of a dialog    */

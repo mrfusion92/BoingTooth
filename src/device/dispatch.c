@@ -250,12 +250,12 @@ APTR dev_opener(const struct IOBTReq *io)
     return io->iobt_Private;
 }
 
-static void hold(struct IOBTReq *io, struct MinList *list)
+static void hold(struct IOBTReq *io, struct List *list)
 {
     Forbid();
     io->iobt_Internal = (io->iobt_Internal & ~(ULONG)(IOBTI_STATE_MASK | IOBTI_GATED)) |
                         IOBTS_HELD | (list == &DevBase->db_Gate ? IOBTI_GATED : 0);
-    AddTail((struct List *)list, &io->iobt_Req.io_Message.mn_Node);
+    AddTail(list, &io->iobt_Req.io_Message.mn_Node);
     Permit();
 }
 
@@ -335,7 +335,7 @@ void dispatch_port(void)
             BOOL busy;
 
             Forbid();
-            busy = !IsListEmpty((struct List *)&db->db_Openers) || db->db_Resident;
+            busy = !IsListEmpty(&db->db_Openers) || db->db_Resident;
             Permit();
             if (busy || db->db_RunState == BTRUN_STOPPING)
                 ReplyMsg(&io->iobt_Req.io_Message);
@@ -382,8 +382,8 @@ void dispatch_ctl(void)
         struct List *lists[2];
         int i;
 
-        lists[0] = (struct List *)&db->db_Held;
-        lists[1] = (struct List *)&db->db_Gate;
+        lists[0] = &db->db_Held;
+        lists[1] = &db->db_Gate;
         for (i = 0; i < 2; i++) {
             struct Node *n, *next;
 
@@ -410,7 +410,7 @@ void dispatch_gate_run(UBYTE ctrl)
     if (ctrl == BTCTRL_WORKING) {
         /* replay in order; a request that is held again goes to the tail of
            db_Held, not back to the gate */
-        while ((n = RemHead((struct List *)&db->db_Gate)) != NULL) {
+        while ((n = RemHead(&db->db_Gate)) != NULL) {
             struct IOBTReq *io = (struct IOBTReq *)n;
 
             set_state(io, IOBTS_ACTIVE);
@@ -419,8 +419,8 @@ void dispatch_gate_run(UBYTE ctrl)
     } else if (ctrl == BTCTRL_OFF || ctrl == BTCTRL_ERROR) {
         BTErr err = db->db_RunState == BTRUN_STOPPING ? BTERR_STOPPED : BTERR_NOTREADY;
 
-        while (!IsListEmpty((struct List *)&db->db_Gate))
-            dev_reply((struct IOBTReq *)db->db_Gate.mlh_Head, err);
+        while (!IsListEmpty(&db->db_Gate))
+            dev_reply((struct IOBTReq *)db->db_Gate.lh_Head, err);
     }
 }
 
@@ -447,7 +447,7 @@ void dispatch_flush_opener(struct DevOpener *o, BTErr err)
     Permit();
 
     /* gated */
-    for (n = db->db_Gate.mlh_Head; n->ln_Succ; n = next) {
+    for (n = db->db_Gate.lh_Head; n->ln_Succ; n = next) {
         struct IOBTReq *io = (struct IOBTReq *)n;
 
         next = n->ln_Succ;
@@ -455,7 +455,7 @@ void dispatch_flush_opener(struct DevOpener *o, BTErr err)
             dev_reply(io, err);
     }
     /* held */
-    for (n = db->db_Held.mlh_Head; n->ln_Succ; n = next) {
+    for (n = db->db_Held.lh_Head; n->ln_Succ; n = next) {
         struct IOBTReq *io = (struct IOBTReq *)n;
 
         next = n->ln_Succ;
@@ -472,7 +472,7 @@ void dispatch_close_opener(struct IOBTReq *io)
     dispatch_flush_opener(o, BTERR_ABORTED);
     modules_opener_gone(o);
     Forbid();
-    Remove((struct Node *)&o->o_Node);
+    Remove(&o->o_Node);
     Permit();
     FreeMem(o, sizeof(*o));
     io->iobt_Private = NULL;
@@ -507,15 +507,15 @@ void dispatch_fail_all(BTErr err)
             ReplyMsg(&io->iobt_Req.io_Message);
         }
     }
-    for (n = db->db_Gate.mlh_Head; n->ln_Succ; n = next) {
+    for (n = db->db_Gate.lh_Head; n->ln_Succ; n = next) {
         next = n->ln_Succ;
         dev_reply((struct IOBTReq *)n, err);
     }
     /* held: abort hook first, then reply directly what is left */
-    for (n = db->db_Held.mlh_Head; n->ln_Succ; n = next) {
+    for (n = db->db_Held.lh_Head; n->ln_Succ; n = next) {
         next = n->ln_Succ;
         abort_request((struct IOBTReq *)n);
     }
-    while (!IsListEmpty((struct List *)&db->db_Held))
-        dev_reply((struct IOBTReq *)db->db_Held.mlh_Head, err);
+    while (!IsListEmpty(&db->db_Held))
+        dev_reply((struct IOBTReq *)db->db_Held.lh_Head, err);
 }

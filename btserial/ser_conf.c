@@ -151,7 +151,7 @@ static BOOL ser_conf_fill(struct SerUnitConf *conf, const LONG *args)
     if (args[A_ADDRESS] != 0) {
         CONST_STRPTR a = (CONST_STRPTR)args[A_ADDRESS];
 
-        if (ser_ci_eq(a, "ANY"))
+        if (ser_ci_eq((const char *)a, "ANY"))
             conf->any_addr = 1;
         else if (ser_conf_parse_addr(a, conf->addr))
             conf->has_addr = 1;
@@ -209,9 +209,9 @@ static BOOL ser_conf_fill(struct SerUnitConf *conf, const LONG *args)
     if (args[A_CD] != 0) {
         CONST_STRPTR c = (CONST_STRPTR)args[A_CD];
 
-        if (ser_ci_eq(c, "LINK"))
+        if (ser_ci_eq((const char *)c, "LINK"))
             conf->cd_mode = SER_CD_LINK;
-        else if (ser_ci_eq(c, "DV"))
+        else if (ser_ci_eq((const char *)c, "DV"))
             conf->cd_mode = SER_CD_DV;
         else
             return FALSE;

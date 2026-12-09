@@ -15,6 +15,8 @@
 #include "hid_int.h"
 #include "common/libc_min.h"
 #include "btstack_util.h"
+#include "btstack_event.h"
+#include "bluetooth_sdp.h"
 #include "btstack_hid_parser.h"
 #include "classic/hid_host.h"
 #include "classic/sdp_client.h"

@@ -193,7 +193,7 @@ void bio_long_abort(void)
 }
 
 BYTE bio_pairreply(const UBYTE addr[6], ULONG accept, ULONG passkey,
-                   CONST_STRPTR pin, ULONG request_id)
+                   const char *pin, ULONG request_id)
 {
     prep(cmdReq, BTCMD_PAIRREPLY, (APTR)pin, pin ? strlen((const char *)pin) : 0);
     memcpy(cmdReq->iobt_Addr, addr, 6);

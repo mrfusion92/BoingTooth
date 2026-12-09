@@ -33,7 +33,7 @@ static ULONG  start_s;
 static char   l1[112], l2[112], l3[48];
 static char   addrtxt[BTC_ADDRSTR_LEN];
 
-static CONST_STRPTR profile_name(UBYTE p)
+static const char *profile_name(UBYTE p)
 {
     switch (p) {
     case BTPROFB_HID:   return "the keyboard/mouse (HID) service";
@@ -48,7 +48,7 @@ static CONST_STRPTR profile_name(UBYTE p)
 }
 
 static struct Gadget *mk(UWORD kind, struct Gadget *prev, UWORD x, UWORD y, UWORD w, UWORD h,
-                         CONST_STRPTR label, UWORD id, struct TagItem *tags)
+                         const char *label, UWORD id, struct TagItem *tags)
 {
     struct NewGadget ng;
 
@@ -103,7 +103,7 @@ static void reply(BOOL accept)
 {
     ULONG passkey = 0;
     char pin[24];
-    CONST_STRPTR pinp = NULL;
+    const char *pinp = NULL;
 
     if (accept && gad[P_INPUT]) {
         struct StringInfo *si = (struct StringInfo *)gad[P_INPUT]->SpecialInfo;
@@ -117,7 +117,7 @@ static void reply(BOOL accept)
                 gui_message("Enter the PIN first");
                 return;
             }
-            pinp = (CONST_STRPTR)pin;
+            pinp = (const char *)pin;
         }
     }
     bio_pairreply(addr, accept ? BTPR_ACCEPT : BTPR_REJECT, passkey, pinp, request_id);

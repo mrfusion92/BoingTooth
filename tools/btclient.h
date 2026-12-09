@@ -38,22 +38,22 @@ BYTE            btc_do(struct IOBTReq *io, UWORD cmd, APTR data, ULONG len);
 
 /* English text for every IOERR_* and BTIOERR_* value (negative io_Error as
    stored in io_Error, or a BTIOERR_* number); never NULL. */
-CONST_STRPTR    btc_errtext(BYTE ioerr);
+const char *    btc_errtext(BYTE ioerr);
 
 /* "00:11:22:33:44:55" <-> 6 bytes in display order. btc_straddr() accepts
    ':' or '-' separators and returns FALSE on bad input. */
 void            btc_addrstr(const UBYTE a[6], char out[BTC_ADDRSTR_LEN]);
-BOOL            btc_straddr(CONST_STRPTR s, UBYTE a[6]);
+BOOL            btc_straddr(const char *s, UBYTE a[6]);
 
 /* Texts for BTRUN_*, BTCTRL_*, BTKIND_* and BTSCAN_* values. */
-CONST_STRPTR    btc_runstate(UBYTE state);
-CONST_STRPTR    btc_ctrlstate(UBYTE state);
-CONST_STRPTR    btc_kind(UBYTE kind);
-CONST_STRPTR    btc_scan(UBYTE mode);
+const char *    btc_runstate(UBYTE state);
+const char *    btc_ctrlstate(UBYTE state);
+const char *    btc_kind(UBYTE kind);
+const char *    btc_scan(UBYTE mode);
 
 /* One-shot START options (see CfgStartOpts in src/device/cfg.h): writes
    ENV:BoingTooth/StartOptions for the next start of the stack. 'text' is the
    KEY=VALUE file contents; returns FALSE if the file cannot be written. */
-BOOL            btc_write_start_opts(CONST_STRPTR text);
+BOOL            btc_write_start_opts(const char *text);
 
 #endif /* BT_BTCLIENT_H */

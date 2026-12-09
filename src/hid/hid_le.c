@@ -15,6 +15,7 @@
 #include "hid_int.h"
 #include "common/libc_min.h"
 #include "btstack_util.h"
+#include "btstack_event.h"
 #include "gap.h"
 #include "ble/gatt-service/hids_host.h"
 #include "ble/gatt-service/device_information_service_client.h"

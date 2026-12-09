@@ -97,7 +97,7 @@ static BOOL open_libs(void)
     return IntuitionBase && GfxBase && GadToolsBase && IconBase;
 }
 
-static void fail_requester(CONST_STRPTR text)
+static void fail_requester(const char *text)
 {
     struct EasyStruct es;
 
@@ -177,7 +177,7 @@ LONG app_main(struct WBStartup *wb)
     prefs.ps_VisualInfo = GetVisualInfoA(prefs.ps_Screen, NULL);
     prefs.ps_ScrAttr = prefs.ps_Screen->Font;
     if (GfxBase->DefaultFont) {
-        prefs.ps_FixedAttr.ta_Name = GfxBase->DefaultFont->tf_Message.mn_Node.ln_Name;
+        prefs.ps_FixedAttr.ta_Name = (STRPTR)GfxBase->DefaultFont->tf_Message.mn_Node.ln_Name;
         prefs.ps_FixedAttr.ta_YSize = GfxBase->DefaultFont->tf_YSize;
         prefs.ps_FixedAttr.ta_Style = FS_NORMAL;
         prefs.ps_FixedAttr.ta_Flags = FPF_ROMFONT;

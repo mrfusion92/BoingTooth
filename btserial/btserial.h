@@ -45,7 +45,6 @@
 #define SER_TX_INFLIGHT      2               /* concurrent CMD_WRITEs towards boingtooth.device */
 #define SER_DEFAULT_BAUD     9600
 #define SER_DEFAULT_BRKTIME  250000
-#define SER_DEFAULT_CTLCHAR  0x11130000UL    /* xON 0x11, xOFF 0x13 */
 #define SER_DEFAULT_READLEN  8
 #define SER_DEFAULT_WRITELEN 8
 #define SER_DEFAULT_STOPBITS 1

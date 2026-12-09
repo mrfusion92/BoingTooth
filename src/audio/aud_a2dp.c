@@ -19,6 +19,7 @@
 #include "classic/avdtp.h"
 #include "classic/avdtp_util.h"
 #include "classic/avdtp_source.h"
+#include "classic/avrcp_controller.h"
 #include "common/libc_min.h"
 
 #define A2DP_SLOT  AUD_SLOT_A2DP

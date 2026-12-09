@@ -20,7 +20,7 @@
  * interrupt or from code that runs under Forbid()/Disable().
  */
 
-extern volatile UBYTE log_level;                 /* current BTLOG_* */
+extern volatile LONG  log_level;                 /* current BTLOG_* */
 
 #define BT_LOG(level, module, ...) \
     do { \

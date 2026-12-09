@@ -20,8 +20,8 @@
 	.text
 	.align	2
 
-	.globl	setjmp
-setjmp:
+	.globl	_setjmp
+_setjmp:
 	move.l	4(sp),a0
 	move.l	(sp),(a0)
 	movem.l	d2-d7,4(a0)
@@ -35,8 +35,8 @@ setjmp:
 	moveq	#0,d0
 	rts
 
-	.globl	longjmp
-longjmp:
+	.globl	_longjmp
+_longjmp:
 	move.l	4(sp),a0
 	move.l	8(sp),d0
 	bne.s	.Lval

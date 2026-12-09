@@ -11,6 +11,7 @@
 
 #include <exec/types.h>
 #include <proto/exec.h>
+#include <clib/alib_protos.h>
 #include <proto/dos.h>
 #include <utility/tagitem.h>
 #include <dos/dostags.h>

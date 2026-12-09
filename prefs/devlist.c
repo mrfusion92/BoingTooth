@@ -11,6 +11,7 @@
 #include <exec/types.h>
 #include <exec/memory.h>
 #include <proto/exec.h>
+#include <clib/alib_protos.h>
 #include <proto/utility.h>
 
 #include "prefs.h"

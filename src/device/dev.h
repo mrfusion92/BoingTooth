@@ -34,7 +34,7 @@
 #define DOF_NOSTART   0x0001            /* opened with BTOPF_NOSTART          */
 
 struct DevOpener {
-    struct MinNode   o_Node;            /* in db_Openers (Forbid)             */
+    struct Node      o_Node;            /* in db_Openers (Forbid)             */
     ULONG            o_Flags;           /* DOF_*                              */
     ULONG            o_EvMask;          /* BTEVM_* from the last WAITEVENT    */
     UWORD            o_EvHead;          /* oldest queued event                */
@@ -64,9 +64,9 @@ struct DevBase {
     BPTR             db_SegList;
     struct Unit      db_Unit;           /* unit 0                             */
     struct MsgPort   db_Port;           /* command port; mp_SigTask = BT task */
-    struct MinList   db_Openers;        /* Forbid                             */
-    struct MinList   db_Held;           /* BT task only                       */
-    struct MinList   db_Gate;           /* BT task only: wait for WORKING     */
+    struct List      db_Openers;        /* Forbid                             */
+    struct List      db_Held;           /* BT task only                       */
+    struct List      db_Gate;           /* BT task only: wait for WORKING     */
     struct Process  *db_Task;           /* BT process or NULL                 */
     volatile UBYTE   db_RunState;       /* BTRUN_*                            */
     volatile UBYTE   db_CtrlState;      /* BTCTRL_*                           */

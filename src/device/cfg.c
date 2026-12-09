@@ -611,9 +611,9 @@ BTErr cfg_set(const struct BTConfig *in, ULONG flags, ULONG *clamped)
     log_set_level(c.bc_LogLevel);
 
     if (flags & (BTCFGF_USE | BTCFGF_SAVE)) {
-        err = cfg_write_file(PATH_ENV, &c);
+        err = cfg_write_file((CONST_STRPTR)PATH_ENV, &c);
         if (err == BT_OK && (flags & BTCFGF_SAVE))
-            err = cfg_write_file(PATH_ENVARC, &c);
+            err = cfg_write_file((CONST_STRPTR)PATH_ENVARC, &c);
         if (err != BT_OK)
             BT_LOG(BTLOG_ERROR, BTMOD_CFG, "cannot write settings: %s", err_name(err));
     }
@@ -634,13 +634,13 @@ BTErr cfg_get_for_client(struct BTConfig *out, ULONG which)
 
         if (!is_process())
             return BTERR_UNSUPPORTED;
-        lock = Lock(PATH_ENVARC, ACCESS_READ);
+        lock = Lock((CONST_STRPTR)PATH_ENVARC, ACCESS_READ);
         if (!lock) {
             cfg_defaults(out);
             return BT_OK;
         }
         UnLock(lock);
-        return cfg_read_file(PATH_ENVARC, out);
+        return cfg_read_file((CONST_STRPTR)PATH_ENVARC, out);
     }
     cfg_copy(out);
     return BT_OK;
@@ -668,7 +668,7 @@ static void load_start_options(struct BTConfig *c)
     char line[256];
 
     memset(&cfg_opts, 0, sizeof(cfg_opts));
-    fh = Open(PATH_OPTS, MODE_OLDFILE);
+    fh = Open((CONST_STRPTR)PATH_OPTS, MODE_OLDFILE);
     if (!fh)
         return;
     while (FGets(fh, line, sizeof(line))) {
@@ -704,7 +704,7 @@ static void load_start_options(struct BTConfig *c)
             BT_LOG(BTLOG_WARN, BTMOD_CFG, "unknown start option %s ignored", key);
     }
     Close(fh);
-    DeleteFile(PATH_OPTS);
+    DeleteFile((CONST_STRPTR)PATH_OPTS);
 }
 
 BTErr cfg_load(void)
@@ -712,11 +712,11 @@ BTErr cfg_load(void)
     struct BTConfig c;
     BTErr err;
 
-    err = cfg_read_file(PATH_ENV, &c);
+    err = cfg_read_file((CONST_STRPTR)PATH_ENV, &c);
     if (err != BT_OK) {
-        err = cfg_read_file(PATH_ENVARC, &c);
+        err = cfg_read_file((CONST_STRPTR)PATH_ENVARC, &c);
         if (err == BT_OK) {
-            if (cfg_write_file(PATH_ENV, &c) != BT_OK)
+            if (cfg_write_file((CONST_STRPTR)PATH_ENV, &c) != BT_OK)
                 BT_LOG(BTLOG_WARN, BTMOD_CFG, "cannot copy settings to ENV:");
         } else {
             cfg_defaults(&c);

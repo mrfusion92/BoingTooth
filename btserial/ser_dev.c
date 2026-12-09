@@ -265,11 +265,11 @@ void ser_dev_beginio(REGARG(struct IOExtSer *io, "a1"),
             ser_quick_done(io, IOERR_BADLENGTH);
             return;
         }
-        q->DevQueryFormat = 0;
-        q->SizeAvailable = sizeof(*q);
-        q->DeviceType = NSDEVTYPE_SERIAL;
-        q->DeviceSubType = 0;
-        q->SupportedCommands = (UWORD *)ser_commands;
+        q->nsdqr_DevQueryFormat = 0;
+        q->nsdqr_SizeAvailable = sizeof(*q);
+        q->nsdqr_DeviceType = NSDEVTYPE_SERIAL;
+        q->nsdqr_DeviceSubType = 0;
+        q->nsdqr_SupportedCommands = (UWORD *)ser_commands;
         io->IOSer.io_Actual = sizeof(*q);
         ser_quick_done(io, 0);
         return;

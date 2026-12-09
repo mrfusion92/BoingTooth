@@ -15,6 +15,7 @@
 #include <devices/newstyle.h>
 #include <devices/timer.h>
 #include <proto/exec.h>
+#include <clib/alib_protos.h>
 #include <proto/dos.h>
 
 #include "dev.h"
@@ -120,9 +121,9 @@ static struct DevBase *dev_init(REGARG(struct DevBase *db, "d0"),
     db->db_Device.dd_Library.lib_IdString = (APTR)DEVICE_IDSTRING;
     (void)dev_verstring;
 
-    NewList((struct List *)&db->db_Openers);
-    NewList((struct List *)&db->db_Held);
-    NewList((struct List *)&db->db_Gate);
+    NewList(&db->db_Openers);
+    NewList(&db->db_Held);
+    NewList(&db->db_Gate);
     NewList(&db->db_Port.mp_MsgList);
     db->db_Port.mp_Node.ln_Type = NT_MSGPORT;
     db->db_Port.mp_Flags = PA_IGNORE;
@@ -204,7 +205,7 @@ static void dev_open(REGARG(struct IOBTReq *io, "a1"), REGARG(ULONG unit, "d0"),
         }
     }
 
-    AddTail((struct List *)&db->db_Openers, (struct Node *)&o->o_Node);
+    AddTail(&db->db_Openers, &o->o_Node);
     io->iobt_Private = o;
     io->iobt_Internal = IOBTS_IDLE;
     io->iobt_Req.io_Unit = &db->db_Unit;
@@ -228,7 +229,7 @@ static BPTR dev_close(REGARG(struct IOBTReq *io, "a1"), REGARG(struct DevBase *d
         PutMsg(&db->db_Port, &io->iobt_Req.io_Message);
         WaitIO((struct IORequest *)io);
     } else if (o) {
-        Remove((struct Node *)&o->o_Node);
+        Remove(&o->o_Node);
         FreeMem(o, sizeof(*o));
         io->iobt_Private = NULL;
     }
@@ -305,11 +306,11 @@ static void dev_beginio(REGARG(struct IOBTReq *io, "a1"), REGARG(struct DevBase 
             finish_quick(io, BTERR_BADLENGTH);
             return;
         }
-        q->DevQueryFormat = 0;
-        q->SizeAvailable = sizeof(struct NSDeviceQueryResult);
-        q->DeviceType = NSDEVTYPE_UNKNOWN;
-        q->DeviceSubType = 0;
-        q->SupportedCommands = nscmd_list;
+        q->nsdqr_DevQueryFormat = 0;
+        q->nsdqr_SizeAvailable = sizeof(struct NSDeviceQueryResult);
+        q->nsdqr_DeviceType = NSDEVTYPE_UNKNOWN;
+        q->nsdqr_DeviceSubType = 0;
+        q->nsdqr_SupportedCommands = nscmd_list;
         io->iobt_Req.io_Actual = sizeof(struct NSDeviceQueryResult);
         finish_quick(io, BT_OK);
         return;
@@ -371,7 +372,8 @@ static LONG dev_abortio(REGARG(struct IOBTReq *io, "a1"), REGARG(struct DevBase 
             ReplyMsg(&io->iobt_Req.io_Message);
             break;
         }
-        /* fall through: already taken by the BT task */
+        /* already taken by the BT task */
+        __attribute__((fallthrough));
     case IOBTS_ACTIVE:
     case IOBTS_HELD:
         io->iobt_Internal |= IOBTI_ABORT;

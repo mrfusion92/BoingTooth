@@ -18,26 +18,26 @@ static const struct HWModelEntry hw_models[] =
 {
     /* rev_type, model, soc, name,
        power kind, pin, shared, alt pin, lpo, flow, dma mask, irq kind, irq, fifo, max speed */
-    { HW_REVTYPE_PI3B,     HW_MODEL_PI3B,     HW_SOC_BCM2837, "Raspberry Pi 3 Model B",
+    { HW_REVTYPE_PI3B,     HW_MODEL_PI3B,     HW_SOC_BCM2837, (CONST_STRPTR)"Raspberry Pi 3 Model B",
       HW_PWR_EXPANDER, 0, 0, PIN_NONE, 1, 0, 0x7F35, HW_IRQ_ARMCTRL, HW_IRQ_UART0_ARMCTRL, 16, 921600UL },
 
-    { HW_REVTYPE_PI3BPLUS, HW_MODEL_PI3BPLUS, HW_SOC_BCM2837, "Raspberry Pi 3 Model B+",
+    { HW_REVTYPE_PI3BPLUS, HW_MODEL_PI3BPLUS, HW_SOC_BCM2837, (CONST_STRPTR)"Raspberry Pi 3 Model B+",
       HW_PWR_EXPANDER, 0, 0, PIN_NONE, 1, 1, 0x7F35, HW_IRQ_ARMCTRL, HW_IRQ_UART0_ARMCTRL, 16, 3000000UL },
 
     /* The firmware has no 3A+ device tree and passes the 3B+ one, which names
        line 0 "BT_ON". Mainline names line 1 "BT_WL_ON", one line for Bluetooth
        and Wi-Fi: both are raised, neither is ever lowered. */
-    { HW_REVTYPE_PI3APLUS, HW_MODEL_PI3APLUS, HW_SOC_BCM2837, "Raspberry Pi 3 Model A+",
+    { HW_REVTYPE_PI3APLUS, HW_MODEL_PI3APLUS, HW_SOC_BCM2837, (CONST_STRPTR)"Raspberry Pi 3 Model A+",
       HW_PWR_EXPANDER, 0, 1, 1, 1, 1, 0x7F35, HW_IRQ_ARMCTRL, HW_IRQ_UART0_ARMCTRL, 16, 3000000UL },
 
-    { HW_REVTYPE_ZERO2W,   HW_MODEL_PIZERO2W, HW_SOC_BCM2837, "Raspberry Pi Zero 2 W",
+    { HW_REVTYPE_ZERO2W,   HW_MODEL_PIZERO2W, HW_SOC_BCM2837, (CONST_STRPTR)"Raspberry Pi Zero 2 W",
       HW_PWR_SOCGPIO, HW_PIN_ZERO2W_BT, 0, PIN_NONE, 1, 1, 0x7F35, HW_IRQ_ARMCTRL, HW_IRQ_UART0_ARMCTRL, 16,
       3000000UL },
 
-    { HW_REVTYPE_PI4B,     HW_MODEL_PI4B,     HW_SOC_BCM2711, "Raspberry Pi 4 Model B",
+    { HW_REVTYPE_PI4B,     HW_MODEL_PI4B,     HW_SOC_BCM2711, (CONST_STRPTR)"Raspberry Pi 4 Model B",
       HW_PWR_EXPANDER, 0, 0, PIN_NONE, 0, 1, 0x07F5, HW_IRQ_GIC, 153, 32, 3000000UL },
 
-    { HW_REVTYPE_CM4,      HW_MODEL_CM4,      HW_SOC_BCM2711, "Raspberry Pi Compute Module 4",
+    { HW_REVTYPE_CM4,      HW_MODEL_CM4,      HW_SOC_BCM2711, (CONST_STRPTR)"Raspberry Pi Compute Module 4",
       HW_PWR_EXPANDER, 0, 0, PIN_NONE, 0, 1, 0x07F5, HW_IRQ_GIC, 153, 32, 3000000UL },
 };
 

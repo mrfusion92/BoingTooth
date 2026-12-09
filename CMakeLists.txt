@@ -35,7 +35,7 @@ set(BT_WARN    -Wall -Wextra)
 if(BT_WERROR)
     list(APPEND BT_WARN -Werror)
 endif()
-set(BT_LDFLAGS -s -ffreestanding -nostdlib -nostartfiles -Wl,-e,_start)
+set(BT_LDFLAGS -s -ffreestanding -nostdlib -nostartfiles -Wl,-e,__start)
 set(CMAKE_ASM_FLAGS "${CMAKE_ASM_FLAGS} -m68040")
 
 # per-language compile options: C only flags must not reach the assembler
@@ -113,22 +113,29 @@ if(AHI_SOURCES)
     bt_verstring(AUDDEV_VER "boingtooth.audio")
     add_executable(boingtooth.audio ${AHI_SOURCES} ${AHI_CODEC_SOURCES})
     bt_options(boingtooth.audio)
-    target_compile_options(boingtooth.audio PRIVATE ${BT_WARN})
+    # The codec/PLC code (BTstack SBC/CVSD PLC, bta_dsp) uses float and double; libgcc has no
+    # soft-float routines, so the 68040 FPU (always present under Emu68) is used.
+    target_compile_options(boingtooth.audio PRIVATE ${BT_WARN} -mhard-float)
     target_compile_definitions(boingtooth.audio PRIVATE ${AUDDEV_VER_DEFINES} ${AHI_DEFINES})
     target_include_directories(boingtooth.audio PRIVATE src src/common ahi include ${AHI_INCLUDE_DIRS})
     if(AHI_SDK_INCLUDE_DIR)
         target_include_directories(boingtooth.audio SYSTEM PRIVATE ${AHI_SDK_INCLUDE_DIR})
     endif()
-    target_link_options(boingtooth.audio PRIVATE ${BT_LDFLAGS})
+    target_link_options(boingtooth.audio PRIVATE ${BT_LDFLAGS} -mhard-float)
     target_link_libraries(boingtooth.audio btcommon amiga gcc)
     set_target_properties(boingtooth.audio PROPERTIES SUFFIX "")
 
-    # AHI mode file: raw bytes of the assembler source
+    # AHI mode file: the raw .text bytes of the compiled constant
     if(AHI_MODEFILE_SOURCE)
+        set(AHI_MODEFILE_INCLUDES "")
+        if(AHI_SDK_INCLUDE_DIR)
+            set(AHI_MODEFILE_INCLUDES -I${AHI_SDK_INCLUDE_DIR})
+        endif()
         add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/BOINGTOOTH
-            COMMAND ${CMAKE_C_COMPILER} -m68040 -c -x assembler-with-cpp ${AHI_MODEFILE_SOURCE}
+            COMMAND ${CMAKE_C_COMPILER} -m68040 -Os -c -x c ${AHI_MODEFILE_SOURCE}
+                    ${AHI_MODEFILE_INCLUDES}
                     -o ${CMAKE_BINARY_DIR}/modefile.o
-            COMMAND ${CMAKE_OBJCOPY} -O binary ${CMAKE_BINARY_DIR}/modefile.o ${CMAKE_BINARY_DIR}/BOINGTOOTH
+            COMMAND ${CMAKE_OBJCOPY} -O binary -j .text ${CMAKE_BINARY_DIR}/modefile.o ${CMAKE_BINARY_DIR}/BOINGTOOTH
             DEPENDS ${AHI_MODEFILE_SOURCE}
             COMMENT "AHI mode file BOINGTOOTH"
             VERBATIM)

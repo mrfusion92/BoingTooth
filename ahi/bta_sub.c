@@ -12,6 +12,7 @@
  */
 
 #include <proto/exec.h>
+#include <clib/alib_protos.h>
 
 #include "bta_internal.h"
 

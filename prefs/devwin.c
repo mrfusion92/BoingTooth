@@ -56,7 +56,7 @@ static BYTE index_to_slot(LONG i)
 }
 
 static struct Gadget *mk(UWORD kind, struct Gadget *prev, UWORD x, UWORD y, UWORD w, UWORD h,
-                         CONST_STRPTR label, UWORD id, ULONG flags, struct TagItem *tags)
+                         const char *label, UWORD id, ULONG flags, struct TagItem *tags)
 {
     struct NewGadget ng;
 

@@ -16,6 +16,7 @@
 #include <workbench/startup.h>
 #include <proto/exec.h>
 #include <proto/dos.h>
+#include <proto/utility.h>
 
 #include "btclient.h"
 #include "config.h"
@@ -23,6 +24,14 @@
 
 extern struct ExecBase *SysBase;
 extern struct DosLibrary *DOSBase;
+extern struct Library *UtilityBase;
+
+/* The DOS and utility.library string parameters are unsigned (CONST_STRPTR); this command's
+   strings are plain C strings, so the one conversion is done here. */
+#define BT_Printf(fmt, ...)   Printf((CONST_STRPTR)(fmt), ##__VA_ARGS__)
+#define BT_FPrintf(fh, fmt, ...) FPrintf((fh), (CONST_STRPTR)(fmt), ##__VA_ARGS__)
+#define BT_PutStr(s)          PutStr((CONST_STRPTR)(s))
+#define BT_Stricmp(a, b)      Stricmp((CONST_STRPTR)(a), (CONST_STRPTR)(b))
 
 static const char version[] __attribute__((used)) = VERSION_STRING;
 
@@ -51,7 +60,7 @@ static LONG args[A_COUNT];
 static BOOL quiet;
 
 /* iobt_BTError / bi_LastError form: -1..-23 are the device's own errors. */
-static CONST_STRPTR lasterr_text(LONG e)
+static const char *lasterr_text(LONG e)
 {
     if (e < 0 && e >= -23)
         return btc_errtext((BYTE)-e);
@@ -60,15 +69,15 @@ static CONST_STRPTR lasterr_text(LONG e)
     return "error";
 }
 
-static void say(CONST_STRPTR s)
+static void say(const char *s)
 {
     if (!quiet)
-        PutStr(s);
+        BT_PutStr(s);
 }
 
 static LONG open_fail(BYTE err)
 {
-    Printf("BoingTooth: cannot open %s: %s\n", (LONG)BOINGTOOTH_NAME, (LONG)btc_errtext(err));
+    BT_Printf("BoingTooth: cannot open %s: %s\n", (LONG)BOINGTOOTH_NAME, (LONG)btc_errtext(err));
     return 20;
 }
 
@@ -88,7 +97,7 @@ static BOOL build_start_opts(char *buf, LONG size)
 
     buf[0] = 0;
     if (args[A_BAUD])     ADD("BAUD=%ld\n", *(LONG *)args[A_BAUD]);
-    if (args[A_FIRMWARE]) ADD("FIRMWARE=%s\n", (LONG)args[A_FIRMWARE]);
+    if (args[A_FIRMWARE]) ADD("FIRMWARE=%s\n", (const char *)args[A_FIRMWARE]);
     if (args[A_BTLOG])    ADD("BTLOG=%ld\n", *(LONG *)args[A_BTLOG]);
     if (args[A_SNOOP])    ADD("SNOOP\n");
     if (args[A_RESET])    ADD("RESET\n");
@@ -116,7 +125,7 @@ static LONG cmd_start(void)
     if (io) {
         if (btc_do(io, BTCMD_GETINFO, &bi, sizeof(bi)) == 0 && bi.bi_RunState == BTRUN_RUNNING) {
             if (build_start_opts(opts, sizeof(opts)))
-                PutStr("BoingTooth: already running, the options apply at the next start\n");
+                BT_PutStr("BoingTooth: already running, the options apply at the next start\n");
             else
                 say("BoingTooth is already running\n");
             if (!args[A_WAIT]) {
@@ -132,7 +141,7 @@ static LONG cmd_start(void)
         have_opts = build_start_opts(opts, sizeof(opts));
     }
     if (have_opts && !btc_write_start_opts(opts)) {
-        PutStr("BoingTooth: cannot write ENV:BoingTooth/StartOptions\n");
+        BT_PutStr("BoingTooth: cannot write ENV:BoingTooth/StartOptions\n");
         return 10;
     }
 
@@ -147,7 +156,7 @@ static LONG cmd_start(void)
     DoIO((struct IORequest *)io);
     err = io->iobt_Req.io_Error;
     if (err) {
-        Printf("BoingTooth: cannot start: %s (see BoingTooth LOG)\n", (LONG)(io->iobt_BTError ? lasterr_text(io->iobt_BTError) : btc_errtext(err)));
+        BT_Printf("BoingTooth: cannot start: %s (see BoingTooth LOG)\n", (LONG)(io->iobt_BTError ? lasterr_text(io->iobt_BTError) : btc_errtext(err)));
         btc_close(io);
         return 10;
     }
@@ -165,19 +174,19 @@ static LONG cmd_start(void)
 
                 btc_addrstr(bi.bi_Addr, a);
                 if (!quiet)
-                    Printf("Bluetooth ready: %s %s\n", (LONG)bi.bi_Name, (LONG)a);
+                    BT_Printf("Bluetooth ready: %s %s\n", (LONG)bi.bi_Name, (LONG)a);
                 done = TRUE;
             } else if (bi.bi_CtrlState == BTCTRL_ERROR || bi.bi_RunState == BTRUN_FAILED) {
-                Printf("BoingTooth: controller error: %s (see BoingTooth LOG)\n",
+                BT_Printf("BoingTooth: controller error: %s (see BoingTooth LOG)\n",
                        (LONG)lasterr_text(bi.bi_LastError ? bi.bi_LastError : -BTIOERR_HWFAIL));
                 rc = 10;
                 done = TRUE;
             } else if (waited >= timeout_s * 4) {
-                Printf("BoingTooth: controller not ready after %ld seconds\n", timeout_s);
+                BT_Printf("BoingTooth: controller not ready after %ld seconds\n", timeout_s);
                 rc = 5;
                 done = TRUE;
             } else if (SetSignal(0, SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C) {
-                PutStr("***Break\n");
+                BT_PutStr("***Break\n");
                 rc = 5;
                 done = TRUE;
             } else {
@@ -209,11 +218,11 @@ static LONG cmd_stop(void)
     err = io->iobt_Req.io_Error;
     btc_close(io);
     if (err == -BTIOERR_INUSE) {
-        PutStr("BoingTooth: still in use by other programs; it stops when they close\n");
+        BT_PutStr("BoingTooth: still in use by other programs; it stops when they close\n");
         return 5;
     }
     if (err) {
-        Printf("BoingTooth: cannot stop: %s\n", (LONG)btc_errtext(err));
+        BT_Printf("BoingTooth: cannot stop: %s\n", (LONG)btc_errtext(err));
         return 10;
     }
     say("BoingTooth stopped\n");
@@ -224,10 +233,10 @@ static LONG cmd_stop(void)
 
 static void print_uptime(ULONG s)
 {
-    Printf("%lu:%02lu:%02lu", s / 3600, (s / 60) % 60, s % 60);
+    BT_Printf("%lu:%02lu:%02lu", s / 3600, (s / 60) % 60, s % 60);
 }
 
-static CONST_STRPTR addr_source(UBYTE s)
+static const char *addr_source(UBYTE s)
 {
     switch (s) {
     case BTADDRSRC_CHIP:   return "from the chip";
@@ -248,12 +257,12 @@ static void print_modules(ULONG mask)
 
     for (i = 0; i < BTMOD_COUNT; i++) {
         if (mask & (1UL << i)) {
-            Printf("%s%s", (LONG)(any ? " " : ""), (LONG)mod_names[i]);
+            BT_Printf("%s%s", (LONG)(any ? " " : ""), (LONG)mod_names[i]);
             any = TRUE;
         }
     }
     if (!any)
-        PutStr("none");
+        BT_PutStr("none");
 }
 
 static LONG cmd_info(void)
@@ -269,60 +278,60 @@ static LONG cmd_info(void)
         return open_fail(err);
     err = btc_do(io, BTCMD_GETINFO, &bi, sizeof(bi));
     if (err) {
-        Printf("BoingTooth: cannot read the state: %s\n", (LONG)btc_errtext(err));
+        BT_Printf("BoingTooth: cannot read the state: %s\n", (LONG)btc_errtext(err));
         btc_close(io);
         return 10;
     }
 
-    Printf("BoingTooth %ld.%ld     stack: %s   controller: %s\n",
+    BT_Printf("BoingTooth %ld.%ld     stack: %s   controller: %s\n",
            (LONG)bi.bi_DevVersion, (LONG)bi.bi_DevRevision,
            (LONG)btc_runstate(bi.bi_RunState), (LONG)btc_ctrlstate(bi.bi_CtrlState));
     if (bi.bi_LastError)
-        Printf("Last error %s (%ld)\n", (LONG)lasterr_text(bi.bi_LastError), (LONG)bi.bi_LastError);
+        BT_Printf("Last error %s (%ld)\n", (LONG)lasterr_text(bi.bi_LastError), (LONG)bi.bi_LastError);
     if (bi.bi_RunState == BTRUN_STOPPED) {
-        PutStr("Stopped. Start it with: BoingTooth START\n");
+        BT_PutStr("Stopped. Start it with: BoingTooth START\n");
         btc_close(io);
         return 0;
     }
-    Printf("Board      %s\n", (LONG)(bi.bi_Model[0] ? bi.bi_Model : "unknown"));
-    Printf("Chip       LMP subversion 0x%04lx, manufacturer %ld, HCI %ld.%ld\n",
+    BT_Printf("Board      %s\n", (LONG)(bi.bi_Model[0] ? bi.bi_Model : "unknown"));
+    BT_Printf("Chip       LMP subversion 0x%04lx, manufacturer %ld, HCI %ld.%ld\n",
            (LONG)bi.bi_LmpSubversion, (LONG)bi.bi_Manufacturer,
            (LONG)bi.bi_HciVersion, (LONG)bi.bi_HciRevision);
-    Printf("Firmware   %s\n", (LONG)(bi.bi_Firmware[0] ? bi.bi_Firmware : "none loaded"));
+    BT_Printf("Firmware   %s\n", (LONG)(bi.bi_Firmware[0] ? bi.bi_Firmware : "none loaded"));
     btc_addrstr(bi.bi_Addr, a);
-    Printf("Address    %s (%s)   Name: %s\n", (LONG)a, (LONG)addr_source(bi.bi_AddrSource),
+    BT_Printf("Address    %s (%s)   Name: %s\n", (LONG)a, (LONG)addr_source(bi.bi_AddrSource),
            (LONG)bi.bi_Name);
     xfer = bi.bi_Transport;
-    Printf("UART       PL011 at 0x%08lx, clock %lu Hz, %lu baud, ", (LONG)bi.bi_UartBase,
+    BT_Printf("UART       PL011 at 0x%08lx, clock %lu Hz, %lu baud, ", (LONG)bi.bi_UartBase,
            (LONG)bi.bi_UartClock, (LONG)bi.bi_Baud);
     if (xfer & (BTTRF_DMA_TX | BTTRF_DMA_RX))
-        Printf("DMA tx %ld / rx %ld", (LONG)bi.bi_DmaTx, (LONG)bi.bi_DmaRx);
+        BT_Printf("DMA tx %ld / rx %ld", (LONG)bi.bi_DmaTx, (LONG)bi.bi_DmaRx);
     else if (xfer & BTTRF_IRQ)
-        Printf("interrupts (irq %ld)", (LONG)bi.bi_Irq);
+        BT_Printf("interrupts (irq %ld)", (LONG)bi.bi_Irq);
     else
-        PutStr("polling");
-    PutStr("\n");
+        BT_PutStr("polling");
+    BT_PutStr("\n");
     if (bi.bi_PowerPin != 0xFF)
-        Printf("Power      expander pin %ld%s%s%s\n", (LONG)bi.bi_PowerPin,
+        BT_Printf("Power      expander pin %ld%s%s%s\n", (LONG)bi.bi_PowerPin,
                (LONG)((bi.bi_PowerFlags & BTPWF_FROM_DT) ? " (device tree)" : ""),
                (LONG)((bi.bi_PowerFlags & BTPWF_SHARED) ? ", shared with Wi-Fi" : ""),
                (LONG)((bi.bi_PowerFlags & BTPWF_WAS_ON) ? ", was on" : ""));
-    Printf("Traffic    rx %lu tx %lu bytes, %lu errors, %lu chip resets\n",
+    BT_Printf("Traffic    rx %lu tx %lu bytes, %lu errors, %lu chip resets\n",
            (LONG)bi.bi_RxBytes, (LONG)bi.bi_TxBytes, (LONG)bi.bi_RxErrors, (LONG)bi.bi_HwErrors);
-    Printf("Scan       %s        Connections %ld/%ld   Paired %ld\n",
+    BT_Printf("Scan       %s        Connections %ld/%ld   Paired %ld\n",
            (LONG)btc_scan(bi.bi_ScanMode), (LONG)bi.bi_Connections,
            (LONG)bi.bi_MaxConnections, (LONG)bi.bi_Paired);
-    PutStr("Modules    ");
+    BT_PutStr("Modules    ");
     print_modules(bi.bi_ModulesUp);
-    PutStr(" (failed: ");
+    BT_PutStr(" (failed: ");
     print_modules(bi.bi_ModulesFailed);
-    PutStr(")\n");
-    Printf("Stack      %lu of %lu bytes used        Uptime ", (LONG)bi.bi_StackUsed,
+    BT_PutStr(")\n");
+    BT_Printf("Stack      %lu of %lu bytes used        Uptime ", (LONG)bi.bi_StackUsed,
            (LONG)bi.bi_StackSize);
     print_uptime(bi.bi_Uptime);
-    PutStr("\n");
+    BT_PutStr("\n");
     if (bi.bi_Snoop)
-        PutStr("HCI snoop  on\n");
+        BT_PutStr("HCI snoop  on\n");
 
     if (bi.bi_RunState == BTRUN_RUNNING) {
         struct BTDeviceInfo *list;
@@ -342,10 +351,10 @@ static LONG cmd_info(void)
                 ULONG n = io->iobt_Req.io_Actual / sizeof(*list), i;
 
                 if (n)
-                    PutStr("Devices\n");
+                    BT_PutStr("Devices\n");
                 for (i = 0; i < n; i++) {
                     btc_addrstr(list[i].bd_Addr, a);
-                    Printf("  %s  %-14s %-24s%s\n", (LONG)a, (LONG)btc_kind(list[i].bd_Kind),
+                    BT_Printf("  %s  %-14s %-24s%s\n", (LONG)a, (LONG)btc_kind(list[i].bd_Kind),
                            (LONG)(list[i].bd_Config.dc_Alias[0] ? list[i].bd_Config.dc_Alias
                                                                 : list[i].bd_Name),
                            (LONG)((list[i].bd_Flags & BTDF_CONNECTED) ? "  connected" : ""));
@@ -360,12 +369,12 @@ static LONG cmd_info(void)
 
 /* ---- LOG --------------------------------------------------------------------- */
 
-static LONG parse_level(CONST_STRPTR s)
+static LONG parse_level(const char *s)
 {
-    if (Stricmp(s, "ERROR") == 0) return BTLOG_ERROR;
-    if (Stricmp(s, "WARN") == 0 || Stricmp(s, "WARNING") == 0) return BTLOG_WARN;
-    if (Stricmp(s, "INFO") == 0) return BTLOG_INFO;
-    if (Stricmp(s, "DEBUG") == 0) return BTLOG_DEBUG;
+    if (BT_Stricmp(s, "ERROR") == 0) return BTLOG_ERROR;
+    if (BT_Stricmp(s, "WARN") == 0 || BT_Stricmp(s, "WARNING") == 0) return BTLOG_WARN;
+    if (BT_Stricmp(s, "INFO") == 0) return BTLOG_INFO;
+    if (BT_Stricmp(s, "DEBUG") == 0) return BTLOG_DEBUG;
     return -1;
 }
 
@@ -385,23 +394,23 @@ static LONG cmd_log(void)
         return open_fail(err);
 
     if (args[A_LEVEL]) {
-        LONG lvl = parse_level((CONST_STRPTR)args[A_LEVEL]);
+        LONG lvl = parse_level((const char *)args[A_LEVEL]);
 
         if (lvl < 0) {
-            PutStr("BoingTooth: LEVEL must be ERROR, WARN, INFO or DEBUG\n");
+            BT_PutStr("BoingTooth: LEVEL must be ERROR, WARN, INFO or DEBUG\n");
             btc_close(io);
             return 10;
         }
         if (btc_do(io, BTCMD_GETCONFIG, &cfg, sizeof(cfg)) == 0) {
             cfg.bc_LogLevel = (UBYTE)lvl;
             if (btc_do(io, BTCMD_SETCONFIG, &cfg, sizeof(cfg)) != 0)
-                PutStr("BoingTooth: cannot set the log level\n");
+                BT_PutStr("BoingTooth: cannot set the log level\n");
         }
     }
     if (args[A_TO]) {
         tofile = Open((STRPTR)args[A_TO], MODE_NEWFILE);
         if (!tofile) {
-            Printf("BoingTooth: cannot write %s\n", (LONG)args[A_TO]);
+            BT_Printf("BoingTooth: cannot write %s\n", (LONG)args[A_TO]);
             btc_close(io);
             return 10;
         }
@@ -429,12 +438,12 @@ static LONG cmd_log(void)
         io->iobt_Arg1 = io->iobt_Arg2 = 0;
         DoIO((struct IORequest *)io);
         if (io->iobt_Req.io_Error) {
-            Printf("BoingTooth: cannot read the log: %s\n", (LONG)btc_errtext(io->iobt_Req.io_Error));
+            BT_Printf("BoingTooth: cannot read the log: %s\n", (LONG)btc_errtext(io->iobt_Req.io_Error));
             rc = 10;
             break;
         }
         if (io->iobt_Arg2)
-            FPrintf(out, "*** %lu records lost ***\n", (LONG)io->iobt_Arg2);
+            BT_FPrintf(out, "*** %lu records lost ***\n", (LONG)io->iobt_Arg2);
         got = io->iobt_Req.io_Actual > 0;
         if (got)
             Write(out, buf, (LONG)io->iobt_Req.io_Actual);
@@ -460,7 +469,7 @@ static LONG cmd_snoop(void)
     BYTE err;
 
     if (args[A_ON] == args[A_OFF]) {
-        PutStr("BoingTooth: SNOOP needs ON or OFF\n");
+        BT_PutStr("BoingTooth: SNOOP needs ON or OFF\n");
         return 10;
     }
     io = btc_open(0, &err);
@@ -474,7 +483,7 @@ static LONG cmd_snoop(void)
     DoIO((struct IORequest *)io);
     err = io->iobt_Req.io_Error;
     if (err) {
-        Printf("BoingTooth: snoop failed: %s\n", (LONG)btc_errtext(err));
+        BT_Printf("BoingTooth: snoop failed: %s\n", (LONG)btc_errtext(err));
         btc_close(io);
         return 10;
     }
@@ -482,11 +491,11 @@ static LONG cmd_snoop(void)
         static struct BTConfig cfg;
 
         if (btc_do(io, BTCMD_GETCONFIG, &cfg, sizeof(cfg)) == 0)
-            Printf("HCI snoop on, file %s\n", (LONG)cfg.bc_SnoopFile);
+            BT_Printf("HCI snoop on, file %s\n", (LONG)cfg.bc_SnoopFile);
         else
-            PutStr("HCI snoop on\n");
+            BT_PutStr("HCI snoop on\n");
     } else {
-        PutStr("HCI snoop off\n");
+        BT_PutStr("HCI snoop off\n");
     }
     btc_close(io);
     return 0;
@@ -505,13 +514,13 @@ LONG app_main(struct WBStartup *wb)
 
     rda = ReadArgs(TEMPLATE, args, NULL);
     if (!rda) {
-        PutStr(USAGE);
+        BT_PutStr(USAGE);
         return RETURN_ERROR;
     }
     quiet = args[A_QUIET] != 0;
     actions = !!args[A_START] + !!args[A_STOP] + !!args[A_INFO] + !!args[A_LOG] + !!args[A_SNOOP];
     if (actions != 1) {
-        PutStr(USAGE);
+        BT_PutStr(USAGE);
         FreeArgs(rda);
         return RETURN_ERROR;
     }

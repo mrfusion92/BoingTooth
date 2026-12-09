@@ -86,14 +86,14 @@ void dev_post_event(const struct BTEvent *ev)
 {
     struct DevBase *db = DevBase;
     struct BTEvent e = *ev;
-    struct MinNode *n;
+    struct Node *n;
     ULONG bit = 1UL << BTEV_CLASS(e.be_Type);
 
     e.be_Seq = ++db->db_EventSeq;
     e.be_Time = event_time();
 
     Forbid();
-    for (n = db->db_Openers.mlh_Head; n->mln_Succ; n = n->mln_Succ) {
+    for (n = db->db_Openers.lh_Head; n->ln_Succ; n = n->ln_Succ) {
         struct DevOpener *o = (struct DevOpener *)n;
 
         if (!(o->o_EvMask & bit))
@@ -107,11 +107,11 @@ void dev_post_event(const struct BTEvent *ev)
 
 BOOL dev_have_listener(ULONG evmask)
 {
-    struct MinNode *n;
+    struct Node *n;
     BOOL found = FALSE;
 
     Forbid();
-    for (n = DevBase->db_Openers.mlh_Head; n->mln_Succ; n = n->mln_Succ)
+    for (n = DevBase->db_Openers.lh_Head; n->ln_Succ; n = n->ln_Succ)
         if (((struct DevOpener *)n)->o_EvMask & evmask) {
             found = TRUE;
             break;

@@ -382,3 +382,15 @@ void btstack_assert_failed(const char *file, uint16_t line_nr)
     for (;;)
         ;   /* port_fatal() does not return */
 }
+
+void port_force_recovery(void)
+{
+    port_sup_fault(PORT_FAULT_USER, 0);
+}
+
+void port_clear_failure(void)
+{
+    port_control_clear_failure();
+    if (port_info.state == PORT_STATE_GAVEUP)
+        set_state_forced(PORT_STATE_OFF);
+}

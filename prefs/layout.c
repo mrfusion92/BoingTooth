@@ -40,7 +40,7 @@ UWORD lay_y(UWORD rows)  { return (UWORD)(rows * lay.lay_FontH); }
 UWORD lay_fx(UWORD cols) { return (UWORD)(cols * lay.lay_FixedW); }
 UWORD lay_fy(UWORD rows) { return (UWORD)(rows * lay.lay_FixedH); }
 
-UWORD lay_text_w(CONST_STRPTR label)
+UWORD lay_text_w(const char *label)
 {
     UWORD n = 0;
 
@@ -51,7 +51,7 @@ UWORD lay_text_w(CONST_STRPTR label)
     return (UWORD)(n * lay.lay_FontW);
 }
 
-UWORD lay_button_w(CONST_STRPTR label)
+UWORD lay_button_w(const char *label)
 {
     return (UWORD)(lay_text_w(label) + 2 * lay.lay_FontW + 4);
 }

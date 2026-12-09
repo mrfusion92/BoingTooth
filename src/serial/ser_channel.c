@@ -11,6 +11,7 @@
 #include <exec/types.h>
 #include <exec/lists.h>
 #include <proto/exec.h>
+#include <clib/alib_protos.h>
 #include <string.h>
 
 #include "btstack_event.h"

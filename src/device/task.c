@@ -51,7 +51,7 @@ static void paint_stack(void)
     struct Task *me = FindTask(NULL);
     UBYTE here;
     UBYTE *p = me->tc_SPLower;
-    UBYTE *end = &here - 256;
+    UBYTE *end = (UBYTE *)((ULONG)&here - 256);
 
     while (p < end)
         *p++ = BT_STACK_FILL;
@@ -268,7 +268,7 @@ static void dev_task_entry(void)
             }
             dispatch_fail_all(BTERR_STOPPED);
             Forbid();
-            if (db->db_Restart && !IsListEmpty((struct List *)&db->db_Openers)) {
+            if (db->db_Restart && !IsListEmpty(&db->db_Openers)) {
                 db->db_Restart = 0;
                 db->db_RunState = BTRUN_STARTING;
                 Permit();

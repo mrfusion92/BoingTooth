@@ -116,7 +116,7 @@ BYTE btc_do(struct IOBTReq *io, UWORD cmd, APTR data, ULONG len)
  * the Exec error. For the exact BT error pass -iobt_BTError (positive) or a
  * BTIOERR_* number: positive values are always BTIOERR_*.
  */
-CONST_STRPTR btc_errtext(BYTE e)
+const char *btc_errtext(BYTE e)
 {
     int v = e;
 
@@ -182,7 +182,7 @@ static int hexval(char c)
     return -1;
 }
 
-BOOL btc_straddr(CONST_STRPTR s, UBYTE a[6])
+BOOL btc_straddr(const char *s, UBYTE a[6])
 {
     UBYTE tmp[6];
     int i;
@@ -207,7 +207,7 @@ BOOL btc_straddr(CONST_STRPTR s, UBYTE a[6])
     return TRUE;
 }
 
-CONST_STRPTR btc_runstate(UBYTE s)
+const char *btc_runstate(UBYTE s)
 {
     switch (s) {
     case BTRUN_STOPPED:  return "stopped";
@@ -219,7 +219,7 @@ CONST_STRPTR btc_runstate(UBYTE s)
     }
 }
 
-CONST_STRPTR btc_ctrlstate(UBYTE s)
+const char *btc_ctrlstate(UBYTE s)
 {
     switch (s) {
     case BTCTRL_OFF:          return "off";
@@ -232,7 +232,7 @@ CONST_STRPTR btc_ctrlstate(UBYTE s)
     }
 }
 
-CONST_STRPTR btc_kind(UBYTE k)
+const char *btc_kind(UBYTE k)
 {
     switch (k) {
     case BTKIND_KEYBOARD:   return "keyboard";
@@ -249,7 +249,7 @@ CONST_STRPTR btc_kind(UBYTE k)
     }
 }
 
-CONST_STRPTR btc_scan(UBYTE m)
+const char *btc_scan(UBYTE m)
 {
     switch (m) {
     case BTSCAN_OFF:         return "off";
@@ -259,7 +259,7 @@ CONST_STRPTR btc_scan(UBYTE m)
     }
 }
 
-BOOL btc_write_start_opts(CONST_STRPTR text)
+BOOL btc_write_start_opts(const char *text)
 {
     BPTR lock, fh;
     LONG len = 0;
