@@ -389,6 +389,7 @@ private fields. `io_Offset`, where a command uses it, is documented per command.
 | 48 | `BTCMD_RFCOPEN` | P5 | addr; `io_Data` = `BTRfcOpen` → `iobt_Handle` |
 | 49 | `BTCMD_RFCCLOSE` | P5 | `iobt_Handle` |
 | 50 | `BTCMD_RFCSETPARAMS` | P5 | `iobt_Handle`; `io_Data` = `BTRfcParams` (P5 §9.5) |
+| 52 | `BTCMD_RFCSERVICE` | P5 | `Arg1` = `BTRFC_SERVER_OPP 3 / FTP 4`; `Arg2` = 1 claim / 0 release (second cycle, §7) |
 | — | `CMD_READ` / `CMD_WRITE` | P5 | `iobt_Handle`; stream semantics |
 | 56 | `BTCMD_STREAMOPEN` | P6 | addr (zero = default); `io_Data` = `BTStreamParams` (40) → `iobt_Handle` |
 | 57 | `BTCMD_STREAMWRITE` | P6 | A2DP: one `BTAudioChunk`; HFP: SCO bytes → `io_Actual`, `io_Offset` = `BTWS_*` |
@@ -396,7 +397,7 @@ private fields. `io_Offset`, where a command uses it, is documented per command.
 | 59 | `BTCMD_STREAMCTRL` | P6 | `io_Data` = `BTStreamCtrl`; `BTSCTL_START 1 … REPORTSTATS 9` |
 | 60 | `BTCMD_STREAMCLOSE` | P6 | `iobt_Handle` |
 
-Reserved: 19–23, 33–39, 42–47, **51 (was RFCSTATUS)**, 52–55, 61–63. `BTCMD_LAST` = 63.
+Reserved: 19–23, 33–39, 42–47, **51 (was RFCSTATUS)**, 53–55, 61–63. `BTCMD_LAST` = 63.
 `NSCMD_DEVICEQUERY` is quick and served by P7.
 
 ### 4.3 Events
@@ -635,3 +636,49 @@ depends on it.
   hard float, so gcc may keep values in `fp2-fp7`. `jmp_buf` = return PC, `d2-d7`, `a2-a7`
   (`movem.l`), `fp2-fp7` (`fmovem.x`, 6 × 12 bytes) and `fpcr`; `longjmp` returns `val ? val : 1`
   in `d0`. P2's note "fp registers not needed" is superseded (G-8).
+
+---
+
+## 7. Second cycle: file exchange (approved 2026-12-10)
+
+Decisions X0–X13: [../STUDY-FILES.md](../STUDY-FILES.md). Package designs:
+[P5-serial.md](P5-serial.md) §16 (server channels), [P7-device-tools.md](P7-device-tools.md) §15
+(weak openers) and [P8-obex.md](P8-obex.md) (`C:BTObex`). This
+section is binding over both, as §1–§6 are over the first-cycle designs.
+
+### 7.1 Public API additions (`include/devices/boingtooth.h`, P7 writes them from P5 §16.6)
+
+| Item | Value | Owner |
+|---|---|---|
+| `BTCMD_RFCSERVICE` | `CMD_NONSTD + 43` (52), `DHF_READY`, never held | P5 |
+| `BTPROFB_OPP` / `BTPROFB_FTP` | 7 / 8 (`BTPROF_*` = 0x0080 / 0x0100) | P5 |
+| `BTRFCF_SERVER` | `0x0008` in `ro_Flags` (listen only) | P5 |
+| `BTRFC_SERVER_SPP` / `_OPP` / `_FTP` | 1 / 3 / 4 | P5 |
+| `BTOPB_WEAK` / `BTOPF_WEAK` | open flag bit 1: never starts the stack, never keeps it running (P7 §15, X12) | P7 |
+| `BOINGTOOTH_API_VERSION` | 2 | P7 |
+
+No structure, event or error code is added or changed. `BTEV_PROFILE_UP/DOWN` and
+`BTEV_RFC_STATE` carry the new profile bits for OBEX channels; `BTEV_RFC_INCOMING` stays SPP only.
+
+### 7.2 Internal additions
+
+- `src/core/core.h` (P3): `CORE_RFCOMM_CHANNEL_OPP 3`, `CORE_RFCOMM_CHANNEL_FTP 4`. The comment of
+  `CORE_MAX_PROFILES` lists `opp, ftp` among the 8 (7 used). Nothing else in P3 changes.
+- `prefs/devwin.c` (P7): the profile name table gains `"OPP"`, `"FTP"`.
+- `src/device/dev.h`, `device.c`, `ctrl.c`, `dispatch.c`, `task.c` (P7): weak openers, P7 §15.
+- `CMakeLists.txt` (P7): `include(obex/sources.cmake)`, target `bt_obex` (output `C/BTObex`),
+  installed with the other programs.
+- `install/Install-BoingTooth` (P7): P8 §11.
+- P8 links `btcommon` and compiles `tools/btclient.c` and `tools/startup.c`/`tools/entry.S` as
+  `C:BoingTooth` does; those files are not changed.
+
+### 7.3 Resolutions
+
+| ID | Issue | Resolution |
+|---|---|---|
+| X-1 | A program that is not `btserial.device` must not get SPP connections, and vice versa. | Listener matching by server channel (P5 §16.5). |
+| X-2 | Who applies trust to OBEX connections. | P8, from `BTCMD_LISTPAIRED` (`BTDF_TRUSTED`); P5 only checks claim and listener. Pairing and encryption are still enforced below by P3's security level 2. |
+| X-3 | Claims lost at a stack STOP/START while the client stays open. | Claim is idempotent; P8 re-claims on every `BTEV_STATE` with `BTCTRL_WORKING`. |
+| X-4 | `BTCMD_DISCONNECT` with `BTPROF_SPP` closing OBEX channels. | Profile disconnects act on channels of their own service only. |
+| X-5 | A resident server would block a plain `BoingTooth STOP` (`BTIOERR_INUSE`) and keep the stack alive. | Weak openers (P7 §15); `SERVE` opens weak and polls `GETINFO` while stopped (P8 §4.1). |
+

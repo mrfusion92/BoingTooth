@@ -9,6 +9,9 @@
   to add a feature, never leave stubs, "TODO: later phase" markers or temporary files.
 - Interfaces (headers in `include/`) are written first and complete; implementation files follow
   in dependency order.
+- **Exception, second cycle (file exchange, approved 2026-12-10):** the files listed in
+  `docs/STUDY-FILES.md` §7.2 are changed once, in final form, to add OBEX file exchange (decision
+  X0). No other existing file changes for it, and the rule above applies again afterwards.
 - Hardware unknowns are handled in code from the start (read the device tree, try DMA and fall
   back to polling, pick the interrupt controller by SoC: legacy on Pi 3, GIC on Pi 4). Tests decide which
   branch runs; they must not require rewriting a file.

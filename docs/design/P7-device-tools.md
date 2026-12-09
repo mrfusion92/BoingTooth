@@ -2049,3 +2049,48 @@ the frame formats in F3 (integrator merges into the header); provides `AHI_MODEF
     is asynchronous and the run loop starts only after all inits; P3 must not wait for
     `HCI_STATE_WORKING` inside `core_init`.
 14. **Strings in the public API** are ISO-8859-1, converted by P3 (not stated in DESIGN).
+
+---
+
+## 15. Addendum, second cycle: weak openers (file exchange)
+
+Approved 2026-12-10 with the file exchange ([../STUDY-FILES.md](../STUDY-FILES.md), X12). A
+program that only *serves* while Bluetooth runs (`C:BTObex SERVE`, P8) must neither start the
+stack nor keep it running: a plain `BoingTooth STOP` must stop it. Binding over §1–§14 where they
+differ.
+
+### 15.1 Public header
+
+```c
+#define BTOPB_WEAK      1
+#define BTOPF_WEAK      (1UL << BTOPB_WEAK)     /* never starts the stack and never keeps it
+                                                   running; every command while it runs */
+```
+
+Comment text for the header: *"A weak opener behaves as `BTOPF_NOSTART` while the stack is not
+running. It does not count when the device decides whether the stack stays up: the stack stops
+when no other opener is left and it is not resident, and `BTCMD_RESIDENT` release without
+`BTRESF_FORCE` ignores weak openers. When the stack stops, a weak opener's pending requests end
+with `BTIOERR_STOPPED`; the opener stays open and may use the stack again after the next
+start."*
+
+### 15.2 Changes
+
+| File | Change |
+|---|---|
+| `src/device/dev.h` | `DOF_WEAK` (next free `DOF_*` bit); `UWORD db_Strong` in `struct DevBase`: openers without `DOF_WEAK` |
+| `src/device/device.c` | `dev_open`: `BTOPF_WEAK` sets `DOF_WEAK | DOF_NOSTART` and skips the start; otherwise `db_Strong++`. `dev_close`: read the opener's flags before it is freed, `db_Strong--` for a strong one; the stop condition becomes `db_Strong == 0 && !db_Resident` (instead of `lib_OpenCnt == 0`). `lib_OpenCnt` keeps counting every opener (expunge rules unchanged). |
+| `src/device/ctrl.c` | `ctrl_resident_front` release: `BTERR_INUSE` only if `db_Strong` minus the caller (1 if the caller's opener is strong) is > 0. |
+| `src/device/dispatch.c` | `DEVCMD_STOP`: `busy = db_Strong > 0 || db_Resident`. |
+| `src/device/task.c` | restart after STOPPING only if `db_Strong > 0`. |
+
+Everything else (event queues, `dispatch_fail_all(BTERR_STOPPED)`, `NOSTART` gating in BeginIO)
+already does what a weak opener needs.
+
+### 15.3 F5 test points (TESTPLAN test 12 step 11)
+
+1. `BTObex SERVE` running, `BoingTooth STOP` (no `FORCE`): the stack stops; `SERVE` reports
+   "Bluetooth stopped" and stays loaded; `BoingTooth START` → `SERVE` serves again.
+2. With only `SERVE` open and the stack not resident, nothing keeps the stack running: closing the
+   last strong opener (e.g. a terminal on `btserial.device`) stops it.
+3. A strong opener (btserial unit open) still makes plain `STOP` answer "in use".
