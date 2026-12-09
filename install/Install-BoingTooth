@@ -32,23 +32,24 @@
 )
 (complete 10)
 
+; copyfiles, not copylib: copylib keeps an installed file of the same version,
+; and every test build has the same version, so the old binaries stayed.
+
 ; ---- the devices --------------------------------------------------------------------
 
-(copylib
+(copyfiles
     (prompt "Installing boingtooth.device")
-    (help @copylib-help)
+    (help @copyfiles-help)
     (source "Devs/boingtooth.device")
     (dest "DEVS:")
-    (confirm)
 )
 (complete 25)
 
-(copylib
+(copyfiles
     (prompt "Installing btserial.device (Bluetooth serial port)")
-    (help @copylib-help)
+    (help @copyfiles-help)
     (source "Devs/btserial.device")
     (dest "DEVS:")
-    (confirm)
 )
 (complete 35)
 
@@ -59,9 +60,9 @@
         (if (exists "Devs/AHI/boingtooth.audio")
             (
                 (makedir "DEVS:AHI")
-                (copylib
+                (copyfiles
                     (prompt "Installing the AHI driver boingtooth.audio")
-                    (help @copylib-help)
+                    (help @copyfiles-help)
                     (source "Devs/AHI/boingtooth.audio")
                     (dest "DEVS:AHI")
                 )
@@ -82,9 +83,9 @@
 
 ; ---- command and preferences --------------------------------------------------------------
 
-(copylib
+(copyfiles
     (prompt "Installing the command C:BoingTooth")
-    (help @copylib-help)
+    (help @copyfiles-help)
     (source "C/BoingTooth")
     (dest "C:")
 )
