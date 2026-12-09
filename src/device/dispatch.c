@@ -236,8 +236,14 @@ static void set_state(struct IOBTReq *io, ULONG state)
 void dev_reply(struct IOBTReq *io, BTErr err)
 {
     Forbid();
-    if ((io->iobt_Internal & IOBTI_STATE_MASK) == IOBTS_HELD)
-        Remove(&io->iobt_Req.io_Message.mn_Node);
+    if ((io->iobt_Internal & IOBTI_STATE_MASK) == IOBTS_HELD) {
+        if (io->iobt_Internal & IOBTI_GATED) {
+            Remove(&io->iobt_Req.io_Message.mn_Node);
+        } else {
+            Remove((struct Node *)DEV_HELD_NODE(io));
+            io->iobt_Reserved[0] = io->iobt_Reserved[1] = 0;
+        }
+    }
     io->iobt_Internal &= ~(ULONG)(IOBTI_STATE_MASK | IOBTI_GATED | IOBTI_ABORT);
     io->iobt_BTError = err;
     io->iobt_Req.io_Error = err_to_ioerr(err);
@@ -255,7 +261,10 @@ static void hold(struct IOBTReq *io, struct List *list)
     Forbid();
     io->iobt_Internal = (io->iobt_Internal & ~(ULONG)(IOBTI_STATE_MASK | IOBTI_GATED)) |
                         IOBTS_HELD | (list == &DevBase->db_Gate ? IOBTI_GATED : 0);
-    AddTail(list, &io->iobt_Req.io_Message.mn_Node);
+    if (list == &DevBase->db_Gate)
+        AddTail(list, &io->iobt_Req.io_Message.mn_Node);
+    else
+        AddTail((struct List *)&DevBase->db_Held, (struct Node *)DEV_HELD_NODE(io));
     Permit();
 }
 
@@ -308,7 +317,7 @@ static void dispatch_one(struct IOBTReq *io)
     set_state(io, IOBTS_ACTIVE);
     r = h->dh_Fn(io);
     if (r == DEV_HELD)
-        hold(io, &db->db_Held);
+        hold(io, NULL);
     else
         dev_reply(io, (BTErr)r);
 }
@@ -379,21 +388,22 @@ void dispatch_ctl(void)
     Permit();
 
     if (flags & DCF_ABORT) {
-        struct List *lists[2];
-        int i;
+        struct MinNode *m, *mnext;
+        struct Node *n, *next;
 
-        lists[0] = &db->db_Held;
-        lists[1] = &db->db_Gate;
-        for (i = 0; i < 2; i++) {
-            struct Node *n, *next;
+        for (m = db->db_Held.mlh_Head; m->mln_Succ; m = mnext) {
+            struct IOBTReq *io = DEV_HELD_REQ(m);
 
-            for (n = lists[i]->lh_Head; n->ln_Succ; n = next) {
-                struct IOBTReq *io = (struct IOBTReq *)n;
+            mnext = m->mln_Succ;
+            if (io->iobt_Internal & IOBTI_ABORT)
+                abort_request(io);
+        }
+        for (n = db->db_Gate.lh_Head; n->ln_Succ; n = next) {
+            struct IOBTReq *io = (struct IOBTReq *)n;
 
-                next = n->ln_Succ;
-                if (io->iobt_Internal & IOBTI_ABORT)
-                    abort_request(io);
-            }
+            next = n->ln_Succ;
+            if (io->iobt_Internal & IOBTI_ABORT)
+                abort_request(io);
         }
     }
     if (flags & DCF_CONFIG) {
@@ -455,12 +465,16 @@ void dispatch_flush_opener(struct DevOpener *o, BTErr err)
             dev_reply(io, err);
     }
     /* held */
-    for (n = db->db_Held.lh_Head; n->ln_Succ; n = next) {
-        struct IOBTReq *io = (struct IOBTReq *)n;
+    {
+        struct MinNode *m, *mnext;
 
-        next = n->ln_Succ;
-        if (io->iobt_Private == o && io->iobt_Req.io_Command != BTCMD_RESIDENT)
-            abort_request(io);
+        for (m = db->db_Held.mlh_Head; m->mln_Succ; m = mnext) {
+            struct IOBTReq *io = DEV_HELD_REQ(m);
+
+            mnext = m->mln_Succ;
+            if (io->iobt_Private == o && io->iobt_Req.io_Command != BTCMD_RESIDENT)
+                abort_request(io);
+        }
     }
     evq_opener_gone(o);
 }
@@ -512,10 +526,14 @@ void dispatch_fail_all(BTErr err)
         dev_reply((struct IOBTReq *)n, err);
     }
     /* held: abort hook first, then reply directly what is left */
-    for (n = db->db_Held.lh_Head; n->ln_Succ; n = next) {
-        next = n->ln_Succ;
-        abort_request((struct IOBTReq *)n);
+    {
+        struct MinNode *m, *mnext;
+
+        for (m = db->db_Held.mlh_Head; m->mln_Succ; m = mnext) {
+            mnext = m->mln_Succ;
+            abort_request(DEV_HELD_REQ(m));
+        }
+        while (db->db_Held.mlh_Head->mln_Succ != NULL)
+            dev_reply(DEV_HELD_REQ(db->db_Held.mlh_Head), err);
     }
-    while (!IsListEmpty(&db->db_Held))
-        dev_reply((struct IOBTReq *)db->db_Held.lh_Head, err);
 }

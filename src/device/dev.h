@@ -65,7 +65,7 @@ struct DevBase {
     struct Unit      db_Unit;           /* unit 0                             */
     struct MsgPort   db_Port;           /* command port; mp_SigTask = BT task */
     struct List      db_Openers;        /* Forbid                             */
-    struct List      db_Held;           /* BT task only                       */
+    struct MinList   db_Held;           /* BT task only; see DEV_HELD_NODE    */
     struct List      db_Gate;           /* BT task only: wait for WORKING     */
     struct Process  *db_Task;           /* BT process or NULL                 */
     volatile UBYTE   db_RunState;       /* BTRUN_*                            */
@@ -93,6 +93,13 @@ extern struct DevBase *DevBase;
 #define IOBTI_STATE_MASK  0x03          /* IOBTS_*                            */
 #define IOBTI_ABORT       0x04          /* abort requested                    */
 #define IOBTI_GATED       0x08          /* in db_Gate                         */
+
+/* A request a package holds (DEV_HELD) is linked into db_Held through
+   iobt_Reserved[0..1], not through io_Message.mn_Node: the packages link
+   their held requests into their own queues through mn_Node. dev_reply()
+   unlinks it and clears iobt_Reserved again. */
+#define DEV_HELD_NODE(io) ((struct MinNode *)&(io)->iobt_Reserved[0])
+#define DEV_HELD_REQ(n)   ((struct IOBTReq *)((UBYTE *)(n) - __builtin_offsetof(struct IOBTReq, iobt_Reserved)))
 
 #define IOBTS_IDLE        0
 #define IOBTS_QUEUED      1

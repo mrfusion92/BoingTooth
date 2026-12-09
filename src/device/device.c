@@ -122,7 +122,7 @@ static struct DevBase *dev_init(REGARG(struct DevBase *db, "d0"),
     (void)dev_verstring;
 
     NewList(&db->db_Openers);
-    NewList(&db->db_Held);
+    NewList((struct List *)&db->db_Held);
     NewList(&db->db_Gate);
     NewList(&db->db_Port.mp_MsgList);
     db->db_Port.mp_Node.ln_Type = NT_MSGPORT;

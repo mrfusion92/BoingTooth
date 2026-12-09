@@ -50,14 +50,14 @@ static UBYTE map_hci_state(HCI_STATE s)
 static void power_waiters(UBYTE state, BOOL timeout_check)
 {
     struct DevBase *db = DevBase;
-    struct Node *n, *next;
+    struct MinNode *n, *next;
     ULONG now = port_time_ms();
 
-    for (n = db->db_Held.lh_Head; n->ln_Succ; n = next) {
-        struct IOBTReq *io = (struct IOBTReq *)n;
+    for (n = db->db_Held.mlh_Head; n->mln_Succ; n = next) {
+        struct IOBTReq *io = DEV_HELD_REQ(n);
         BOOL want_on = io->iobt_Req.io_Length != 0;
 
-        next = n->ln_Succ;
+        next = n->mln_Succ;
         if (io->iobt_Req.io_Command != BTCMD_POWER)
             continue;
         if (state == BTCTRL_WORKING && want_on) {
