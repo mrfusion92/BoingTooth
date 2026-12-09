@@ -127,14 +127,10 @@
 
 (if (exists "DEVS:Networks/wifipi.device")
     (if (askbool
-            (prompt "WiFiPi.device is installed (DEVS:Networks/wifipi.device).
-
-"
+            (prompt "WiFiPi.device is installed (DEVS:Networks/wifipi.device).\n\n"
                     "On the Raspberry Pi 3A+ Wi-Fi and Bluetooth share one power line. "
                     "WiFiPi.device switches it off and on when it starts, and Bluetooth "
-                    "stops working.
-
-"
+                    "stops working.\n\n"
                     "Replace it with the WiFiPi.device included here? It is the same "
                     "driver, changed only to leave that line alone. The installed file is "
                     "kept as wifipi.device.orig.")
