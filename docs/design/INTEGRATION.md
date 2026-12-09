@@ -389,7 +389,7 @@ private fields. `io_Offset`, where a command uses it, is documented per command.
 | 48 | `BTCMD_RFCOPEN` | P5 | addr; `io_Data` = `BTRfcOpen` → `iobt_Handle` |
 | 49 | `BTCMD_RFCCLOSE` | P5 | `iobt_Handle` |
 | 50 | `BTCMD_RFCSETPARAMS` | P5 | `iobt_Handle`; `io_Data` = `BTRfcParams` (P5 §9.5) |
-| 52 | `BTCMD_RFCSERVICE` | P5 | `Arg1` = `BTRFC_SERVER_OPP 3 / FTP 4`; `Arg2` = 1 claim / 0 release (second cycle, §7) |
+| 52 | `BTCMD_RFCSERVICE` | P5 | `Arg1` = `BTRFC_SERVER_OPP` 3; `Arg2` = 1 claim / 0 release (second cycle, §7) |
 | — | `CMD_READ` / `CMD_WRITE` | P5 | `iobt_Handle`; stream semantics |
 | 56 | `BTCMD_STREAMOPEN` | P6 | addr (zero = default); `io_Data` = `BTStreamParams` (40) → `iobt_Handle` |
 | 57 | `BTCMD_STREAMWRITE` | P6 | A2DP: one `BTAudioChunk`; HFP: SCO bytes → `io_Actual`, `io_Offset` = `BTWS_*` |
@@ -641,7 +641,7 @@ depends on it.
 
 ## 7. Second cycle: file exchange (approved 2026-12-10)
 
-Decisions X0–X13: [../STUDY-FILES.md](../STUDY-FILES.md). Package designs:
+Decisions X0–X14 (X14: OPP only in this cycle, FTP deferred): [../STUDY-FILES.md](../STUDY-FILES.md). Package designs:
 [P5-serial.md](P5-serial.md) §16 (server channels), [P7-device-tools.md](P7-device-tools.md) §15
 (weak openers) and [P8-obex.md](P8-obex.md) (`C:BTObex`). This
 section is binding over both, as §1–§6 are over the first-cycle designs.
@@ -651,9 +651,9 @@ section is binding over both, as §1–§6 are over the first-cycle designs.
 | Item | Value | Owner |
 |---|---|---|
 | `BTCMD_RFCSERVICE` | `CMD_NONSTD + 43` (52), `DHF_READY`, never held | P5 |
-| `BTPROFB_OPP` / `BTPROFB_FTP` | 7 / 8 (`BTPROF_*` = 0x0080 / 0x0100) | P5 |
+| `BTPROFB_OPP` | 7 (`BTPROF_OPP` = 0x0080); bit 8 reserved for FTP (X14) | P5 |
 | `BTRFCF_SERVER` | `0x0008` in `ro_Flags` (listen only) | P5 |
-| `BTRFC_SERVER_SPP` / `_OPP` / `_FTP` | 1 / 3 / 4 | P5 |
+| `BTRFC_SERVER_SPP` / `_OPP` | 1 / 3 (channel 4 reserved for FTP, X14) | P5 |
 | `BTOPB_WEAK` / `BTOPF_WEAK` | open flag bit 1: never starts the stack, never keeps it running (P7 §15, X12) | P7 |
 | `BOINGTOOTH_API_VERSION` | 2 | P7 |
 
@@ -662,9 +662,9 @@ No structure, event or error code is added or changed. `BTEV_PROFILE_UP/DOWN` an
 
 ### 7.2 Internal additions
 
-- `src/core/core.h` (P3): `CORE_RFCOMM_CHANNEL_OPP 3`, `CORE_RFCOMM_CHANNEL_FTP 4`. The comment of
-  `CORE_MAX_PROFILES` lists `opp, ftp` among the 8 (7 used). Nothing else in P3 changes.
-- `prefs/devwin.c` (P7): the profile name table gains `"OPP"`, `"FTP"`.
+- `src/core/core.h` (P3): `CORE_RFCOMM_CHANNEL_OPP 3` (and a comment: 4 reserved for FTP). The
+  comment of `CORE_MAX_PROFILES` lists `opp` among the 8 (6 used). Nothing else in P3 changes.
+- `prefs/devwin.c` (P7): the profile name table gains `"OPP"`.
 - `src/device/dev.h`, `device.c`, `ctrl.c`, `dispatch.c`, `task.c` (P7): weak openers, P7 §15.
 - `CMakeLists.txt` (P7): `include(obex/sources.cmake)`, target `bt_obex` (output `C/BTObex`),
   installed with the other programs.

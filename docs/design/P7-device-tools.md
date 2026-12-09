@@ -2087,7 +2087,7 @@ start."*
 Everything else (event queues, `dispatch_fail_all(BTERR_STOPPED)`, `NOSTART` gating in BeginIO)
 already does what a weak opener needs.
 
-### 15.3 F5 test points (TESTPLAN test 12 step 11)
+### 15.3 F5 test points (TESTPLAN test 12 step 10)
 
 1. `BTObex SERVE` running, `BoingTooth STOP` (no `FORCE`): the stack stops; `SERVE` reports
    "Bluetooth stopped" and stays loaded; `BoingTooth START` → `SERVE` serves again.

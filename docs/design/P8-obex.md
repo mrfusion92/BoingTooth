@@ -1,6 +1,7 @@
-# P8 — File exchange (`C:BTObex`, OBEX OPP and FTP)
+# P8 — File exchange (`C:BTObex`, OBEX Object Push)
 
-Status: F2' design (second cycle). Decisions X0–X13: [../STUDY-FILES.md](../STUDY-FILES.md),
+Status: F2' design (second cycle). **Scope: OPP only (X14).** FTP was designed too and is kept in
+Appendix A for a later cycle; it is not implemented now. Decisions X0–X14: [../STUDY-FILES.md](../STUDY-FILES.md),
 approved 2026-12-10. Contract: [../DESIGN.md](../DESIGN.md) and
 [INTEGRATION.md](INTEGRATION.md) §7, which is binding over this file. Device side:
 [P5-serial.md](P5-serial.md) §16.
@@ -18,12 +19,10 @@ the pinned commit `808474196`, never modified.
 - **OPP server**: receives objects pushed by phones and PCs into the inbox (accept policy, names,
   dates, `.part` files).
 - **OPP client**: pushes files to a device (Shell, AppIcon, Tools menu).
-- **FTP server**: serves one root folder, read-only or read-write, to trusted devices.
-- **FTP client**: list, get, put, delete, make folder on a remote FTP server.
 - **Workbench**: AppIcon, two Tools-menu items, accept requester, progress windows, device
   chooser, settings window.
 
-Not included (X9): GOEP 2.0/L2CAP/SRM, OBEX authentication, PBAP, MAP, BIP, IrMC, business-card
+Not included: FTP server and client (X14, Appendix A); (X9) GOEP 2.0/L2CAP/SRM, OBEX authentication, PBAP, MAP, BIP, IrMC, business-card
 pull/exchange, more than one incoming session per service.
 
 ## 2. Files
@@ -37,10 +36,8 @@ pull/exchange, more than one incoming session per service.
 | `obex/obx_loop.c` | the event loop shared by `SERVE` and the Shell commands, timers |
 | `obex/obx_session.c` | OBEX session engine over one RFCOMM handle: packet in/out, parser glue, timeouts, abort |
 | `obex/obx_opp.c` | OPP server and client |
-| `obex/obx_ftp.c` | FTP server (root jail, listing, get/put/delete/mkdir/setpath) and FTP client |
-| `obex/obx_xml.c` | folder-listing writer and scanner |
-| `obex/obx_names.c` | UTF-16 ↔ Latin-1, UTF-8 ↔ Latin-1, name sanitising, MIME types, ISO 8601 ↔ `DateStamp` |
-| `obex/obx_fs.c` | inbox, `.part` files, unique names, free space, directory scans, the FTP path |
+| `obex/obx_names.c` | UTF-16 ↔ Latin-1, name sanitising, MIME types, ISO 8601 ↔ `DateStamp` |
+| `obex/obx_fs.c` | inbox, `.part` files, unique names, free space |
 | `obex/obx_ui.c` | accept requester, progress windows, device chooser, error requesters |
 | `obex/obx_wb.c` | AppIcon, AppMenuItems, AppMessages, send queue |
 | `obex/obx_prefs.c` | `BTObex.prefs` load/save, settings window |
@@ -57,7 +54,7 @@ pull/exchange, more than one incoming session per service.
   12 KB; the Shell's `Stack` default of 4 KB is not enough: the installer's `Run` line sets
   `Stack 16384`).
 - Memory per session: 16 KB output packet + 4 KB read buffer + 8 KB file buffer + 512 bytes of
-  header buffers ≈ 29 KB; at most 3 sessions (OPP in, FTP in, one outgoing) ≈ 87 KB.
+  header buffers ≈ 29 KB; at most 2 sessions (one incoming, one outgoing) ≈ 58 KB.
 - Libraries: `dos` 37, `utility` 37 (startup), `intuition` 37, `gadtools` 37, `graphics` 37,
   `workbench` 37 and `icon` 37 (AppIcon; optional: without them no Workbench integration), `asl`
   37 (settings window only), `locale` 38 (optional: GMT offset for `Z` times).
@@ -80,7 +77,7 @@ whole life:
   end every session, drop the claims (the stack forgot them), and **poll `BTCMD_GETINFO` (quick)
   every 2 s** until the stack runs again; then as *Running*. Message on the console: "Bluetooth
   stopped" / "Bluetooth running again".
-- Shell commands (`SEND`, `LIST`, …) use a normal opener (`btc_open(0)`): they start the stack
+- Shell commands (`SEND`) use a normal opener (`btc_open(0)`): they start the stack
   if needed, like every other client, and close it at the end.
 
 ### 4.2 Requests
@@ -120,11 +117,11 @@ struct ObxReq {                    /* CreateIORequest(port, sizeof(struct ObxReq
 | `void obx_dev_exit(void)` | ends everything, aborts and waits for every request, closes the opener, deletes the port |
 | `void obx_dev_state(UBYTE run, UBYTE ctrl)` | §4.1 transitions, from `BTEV_STATE` or from the `GETINFO` poll |
 | `void obx_dev_poll(APTR)` | timer callback while stopped: `GETINFO`, then `obx_dev_state` |
-| `BTErr obx_dev_claim(UBYTE server, BOOL on)` | `BTCMD_RFCSERVICE` (sync); logs `BTERR_INUSE` as "another program serves OPP/FTP" |
-| `void obx_dev_apply_prefs(void)` | claims/releases OPP (`ACCEPT != NEVER`) and FTP (`FTP != OFF`) and posts/withdraws listeners to match the settings; called after load and after *Use/Save* |
-| `void obx_listen_post(UBYTE server)` | `RFCOPEN` with `BTRFCF_LISTEN | BTRFCF_SERVER | BTRFCF_ANYADDR`, `ro_Channel = server`, `ro_RxBufSize = 32768`, `ro_Timeout = 0` |
-| `void obx_listen_done(struct ObxReq *)` | success → `obx_session_new(OBX_ROLE_SERVER, service, handle, addr)`; **no new listener until that session ends** (X9); `BTERR_ABORTED`/`STOPPED` → nothing; other errors → log, re-post after 2 s |
-| `BTErr obx_dev_connect(const UBYTE addr[6], UWORD uuid16, struct ObxSession *s)` | `RFCOPEN` connect, `ro_Uuid16 = 0x1105/0x1106`, `ro_Channel = 0`, `ro_RxBufSize = 32768`, `ro_Timeout = 30000` |
+| `BTErr obx_dev_claim(BOOL on)` | `BTCMD_RFCSERVICE` with `BTRFC_SERVER_OPP` (sync); logs `BTERR_INUSE` as "another program receives files" |
+| `void obx_dev_apply_prefs(void)` | claims/releases OPP (`ACCEPT != NEVER`) and posts/withdraws the listener to match; called after load and after *Use/Save* |
+| `void obx_listen_post(void)` | `RFCOPEN` with `BTRFCF_LISTEN | BTRFCF_SERVER | BTRFCF_ANYADDR`, `ro_Channel = BTRFC_SERVER_OPP`, `ro_RxBufSize = 32768`, `ro_Timeout = 0` |
+| `void obx_listen_done(struct ObxReq *)` | success → `obx_session_new(OBX_ROLE_SERVER, handle, addr)`; **no new listener until that session ends** (X9); `BTERR_ABORTED`/`STOPPED` → nothing; other errors → log, re-post after 2 s |
+| `BTErr obx_dev_connect(const UBYTE addr[6], struct ObxSession *s)` | `RFCOPEN` connect, `ro_Uuid16 = 0x1105`, `ro_Channel = 0`, `ro_RxBufSize = 32768`, `ro_Timeout = 30000` |
 | `LONG obx_dev_paired(struct BTDeviceInfo **out)` | `LISTPAIRED` (`BTLISTF_PAIRED`) into an allocated array (grows from 16 entries), returns the count or −1 |
 | `BOOL obx_dev_trusted(const UBYTE addr[6], char *name, ULONG len)` | looks the address up in a fresh `LISTPAIRED`: `BTDF_TRUSTED`; fills the display name (alias, else name, else the address) |
 | `BOOL obx_dev_resolve(const char *to, UBYTE addr[6], char *name, ULONG len)` | `TO`: address (`btc_straddr`), else case-insensitive prefix of alias or name among paired devices; ambiguous prefix → FALSE with "ambiguous" message listing the matches |
@@ -153,7 +150,6 @@ ULONG due_ticks; void (*fn)(APTR); APTR arg; }` sorted by due time; `obx_timer_s
 struct ObxSession {
     struct MinNode node;
     UBYTE   role;                  /* OBX_ROLE_SERVER / OBX_ROLE_CLIENT */
-    UBYTE   service;               /* OBX_SVC_OPP / OBX_SVC_FTP */
     UBYTE   state;                 /* OBX_SS_* */
     UBYTE   end_reason;            /* OBX_END_* */
     UWORD   handle;                /* RFCOMM handle */
@@ -161,7 +157,6 @@ struct ObxSession {
     char    peer[64];              /* display name, Latin-1 */
     UWORD   peer_max;              /* peer's max OBEX packet (>= 255) */
     UWORD   pad;
-    ULONG   conn_id;               /* FTP Connection-ID, 0 none */
     obex_parser_t parser;
     UBYTE   req_opcode;            /* request being parsed (server) / sent (client) */
     UBYTE   final;                 /* final bit of the request being parsed */
@@ -174,13 +169,13 @@ struct ObxSession {
     UWORD   olen;
     struct ObxTimer idle;          /* OBX_IDLE_S */
     struct ObxXfer *xfer;          /* current object transfer, NULL none */
-    const struct ObxOps *ops;      /* OPP/FTP server/client callbacks */
+    const struct ObxOps *ops;      /* OPP server or client callbacks */
     APTR    job;                   /* client: the job that owns the session */
 };
 
 #define OBX_MAX_PACKET   16384     /* offered in CONNECT; we never send more than min(ours, peer_max) */
 #define OBX_IDLE_S       60
-#define OBX_OBEX_VERSION 0x10      /* OBEX 1.0, as OPP 1.1 / FTP 1.2 expect */
+#define OBX_OBEX_VERSION 0x10      /* OBEX 1.0, as OPP 1.1 expects */
 ```
 
 States `OBX_SS_*`: `OPENING` (client RFCOPEN running), `CONNECTING` (client: CONNECT sent),
@@ -204,11 +199,10 @@ End reasons `OBX_END_*`: `DONE`, `REMOTE` (remote disconnected), `ABORTED` (user
   we buffered it; we never buffer whole packets (headers that matter are copied by size limit,
   Body goes straight to the file), so oversized packets are accepted.
 - **Out:** `obx_out_begin(s, code)` (request opcode or response code) builds the 3-byte prefix
-  (plus CONNECT/SETPATH fields) in `obuf`; `obx_out_*` add headers with
+  (plus the CONNECT fields) in `obuf`; `obx_out_*` add headers with
   `obex_message_builder_header_add_*`; `obx_out_send(s)` patches the length and sends one
   `CMD_WRITE`. Only one write is in flight; OBEX is strictly request/response, so a second packet
   is never ready before the first is written.
-- `Connection-ID` is added first in every client request of an FTP session (as OBEX requires).
 
 ### 6.3 Headers kept per packet (`struct ObxHeaders`)
 
@@ -218,8 +212,8 @@ End reasons `OBX_END_*`: `DONE`, `REMOTE` (remote disconnected), `ABORTED` (user
 | Type (0x42, ASCII) | 64 bytes, NUL-terminated |
 | Length (0xC3) | `ULONG`, `has_length` |
 | Time (0x44, ISO 8601) / (0xC4, 4-byte) | `struct DateStamp`, `has_time` |
-| Target (0x46), Who (0x4A) | 16 bytes, `has_target` / `has_who` |
-| Connection-ID (0xCB) | `ULONG`, `has_conn_id` |
+| Target (0x46) | `has_target` only (its presence makes OPP refuse the CONNECT) |
+| Connection-ID (0xCB) | `ULONG`, `has_conn_id` (OPP does not use it; a request that has one is answered normally) |
 | Body (0x48) / End-of-Body (0x49) | **not stored**: each chunk is passed at once to `ops->body(s, data, len, end)` |
 | anything else | ignored |
 
@@ -228,28 +222,25 @@ End reasons `OBX_END_*`: `DONE`, `REMOTE` (remote disconnected), `ABORTED` (user
 1. Session created by `obx_listen_done` → state `IDLE` (the RFCOMM channel is open), parser
    initialised for a request.
 2. Every complete request packet → `obx_srv_request(s)`:
-   - `CONNECT` (0x80): `peer_max = max(255, info.max_packet_length)`; `ops->connect(s)` decides
-     (OPP: success; FTP: §8.1). Response: success + our version, flags 0, `OBX_MAX_PACKET`
-     (+ Connection-ID and Who for FTP).
+   - `CONNECT` (0x80): `peer_max = max(255, info.max_packet_length)`; a CONNECT with a Target header
+     (a directed service such as FTP) → *Service Unavailable*; otherwise success + our version,
+     flags 0, `OBX_MAX_PACKET`.
    - `DISCONNECT` (0x81): success, then `RFCCLOSE` and end `DONE` (also when the remote closes
      the channel without it).
    - `PUT` (0x02 / 0x82 final), `GET` (0x03 / 0x83): `ops->put(s)` / `ops->get(s)` with the
      headers; they answer through `obx_srv_respond(s, code)` and may set `held` (accept
      requester); while `held`, the next request is not read (the RFCOMM ring and credits back-
      pressure the sender).
-   - `SETPATH` (0x85): `ops->setpath(s, flags)`.
    - `ABORT` (0xFF): `ops->abort(s)` (drops the transfer, deletes `.part`), success.
-   - Anything else: *Not Implemented* (0xD1). A request with a wrong Connection-ID on FTP:
-     *Service Unavailable* (0xD3).
-3. Session end: `ops->end(s, reason)`, free buffers and requests, `obx_listen_post(service)`.
+   - Anything else (`SETPATH` included): *Not Implemented* (0xD1).
+3. Session end: `ops->end(s, reason)`, free buffers and requests, `obx_listen_post()`.
 
 ### 6.5 Client role
 
-1. `obx_session_connect(job, service, addr)`: state `OPENING`, `obx_dev_connect`.
-2. RFCOMM open → send `CONNECT` (version, flags 0, `OBX_MAX_PACKET`; FTP adds Target = FTP UUID).
-   Response success → `peer_max`, `conn_id` (FTP: required, else `OBX_END_PROTOCOL`), state
-   `IDLE`, `ops->connected(s)`. Failure → `OBX_END_REFUSED`.
-3. Operations are driven by the job (§7.2, §8.2) through `obx_cli_request(s, opcode, final)` and
+1. `obx_session_connect(job, addr)`: state `OPENING`, `obx_dev_connect`.
+2. RFCOMM open → send `CONNECT` (version, flags 0, `OBX_MAX_PACKET`, no Target).
+   Response success → `peer_max`, state `IDLE`, `ops->connected(s)`. Failure → `OBX_END_REFUSED`.
+3. Operations are driven by the job (§7.2) through `obx_cli_request(s, opcode, final)` and
    the response callback `ops->response(s, code)`.
 4. `obx_session_finish(s)`: `DISCONNECT`, wait for its response (5 s), `RFCCLOSE`.
 5. User cancel during an operation: send `ABORT` (wait 5 s for its response), then step 4.
@@ -261,13 +252,12 @@ End reasons `OBX_END_*`: `DONE`, `REMOTE` (remote disconnected), `ABORTED` (user
 | `OBEX_RESP_CONTINUE` | 0x90 | more packets of the operation |
 | `OBEX_RESP_SUCCESS` | 0xA0 | done |
 | `OBEX_RESP_BAD_REQUEST` | 0xC0 | missing Name where required, malformed headers |
-| `OBEX_RESP_FORBIDDEN` | 0xC3 | refused by the user or the policy, FTP read-only, outside the root |
-| `OBEX_RESP_NOT_FOUND` | 0xC4 | FTP name missing; OPP default-object GET |
+| `OBEX_RESP_FORBIDDEN` | 0xC3 | refused by the user or the policy, delete requests |
+| `OBEX_RESP_NOT_FOUND` | 0xC4 | default-object GET (business card pull) |
 | `OBEX_RESP_ENTITY_TOO_LARGE` | 0xCD | `MAXSIZE` exceeded, not enough free space |
 | `OBEX_RESP_NOT_IMPLEMENTED` | 0xD1 | unknown opcode |
 | `OBX_RESP_INTERNAL_ERROR` | 0xD0 | file system error other than the above |
-| `OBX_RESP_SERVICE_UNAVAILABLE` | 0xD3 | inbox unusable, wrong Connection-ID |
-| `OBX_RESP_CONFLICT` | 0xC9 | FTP: delete of a non-empty folder, mkdir over a file |
+| `OBX_RESP_SERVICE_UNAVAILABLE` | 0xD3 | inbox unusable, CONNECT with a Target |
 
 Client side: any code other than 0x90/0xA0 ends the operation; `obx_resp_text(code)` gives the
 English text for messages ("refused by the device", "too large", …).
@@ -276,7 +266,7 @@ English text for messages ("refused by the device", "too large", …).
 
 ### 7.1 Server
 
-`struct ObxXfer` (also used by FTP): `BPTR fh`, `char path[256]` (final), `char part[264]`,
+`struct ObxXfer`: `BPTR fh`, `char path[256]` (final), `char part[264]`,
 `ULONG done`, `ULONG total` (0 unknown), `struct DateStamp date`, `UBYTE dir` (in/out),
 `UBYTE accepted`, `struct ObxProgress *pw`, `UBYTE *pending` / `UWORD pending_len` (body
 received before the accept decision, ≤ 16 KB), `char name[108]` (display).
@@ -308,17 +298,14 @@ received before the accept decision, ≤ 16 KB), `char name[108]` (display).
 ```c
 struct ObxJob {
     struct MinNode node;
-    UBYTE  type;                   /* OBX_JOB_SEND, _LIST, _GET, _DELETE, _MKDIR */
-    UBYTE  service;                /* OPP, or FTP for SEND with FTP */
+    UBYTE  type;                   /* OBX_JOB_SEND (the only job of this cycle) */
+    UBYTE  pad;
     UBYTE  ui;                     /* OBX_UI_SHELL / OBX_UI_WB */
     UBYTE  rc;                     /* RETURN_OK / WARN / ERROR */
     UBYTE  addr[6];
     char   peer[64];
-    char   remote_dir[256];        /* FTP: path below the remote's root, '/' separated */
     char **files;                  /* SEND: NULL-terminated, full Amiga paths */
     ULONG  index;                  /* next file */
-    char   name[256];              /* GET/DELETE/MKDIR */
-    char   as[256];                /* GET: local file */
     ULONG  refused, failed, sent;
 };
 ```
@@ -334,73 +321,9 @@ loss → the remaining files fail.
 All files of one job use one OBEX session. Return code: 0 all sent, 5 any refused or skipped, 10
 any failed or no connection.
 
-## 8. FTP (`obx_ftp.c`)
+## 8. FTP
 
-### 8.1 Server
-
-- **Who may connect:** `CONNECT` with Target = FTP UUID
-  `F9EC7BC4-953C-11D2-984E-525400DC9E09`, from a device for which `obx_dev_trusted()` is TRUE
-  (X6). Otherwise *Forbidden* and the session ends after the response. `FTP=OFF` never gets here
-  (not claimed).
-- **Connection:** response carries `Connection-ID` (a counter, never 0) and `Who` = the UUID.
-- **Current folder:** `struct ObxFtpPath { UBYTE depth; char comp[16][108]; }` relative to
-  `FTPROOT`; the lock is never kept across requests: every operation builds
-  `FTPROOT/comp/.../name` and locks it fresh. Depth is limited to 16.
-- **Name checks** (`obx_fs_name_ok`): reject empty, `.`, `..`, names with `/`, `:`, control
-  characters, or longer than 107 bytes after conversion → *Forbidden* / *Bad Request*.
-- `SETPATH` (flags bit 0 *backup*, bit 1 *don't create*):
-  - backup: depth 0 → *Not Found*; else depth − 1 (a Name with backup then descends into it).
-  - no Name or empty Name, no backup: back to the root.
-  - Name: existing folder → enter; missing and bit 1 clear and `FTP=WRITE` → `CreateDir`, enter;
-    missing otherwise → *Not Found*; a file → *Not Found*; depth 16 → *Forbidden*.
-- `GET` with Type `x-obex/folder-listing` (Name empty or absent = current folder; a Name =
-  that subfolder): listing generated into a temporary memory buffer (§8.3, growing in 4 KB steps,
-  cap 256 KB → *Internal Error* beyond), then sent like a file body (*Continue* + Body packets,
-  last *Success* + End-of-Body, Length header in the first response).
-- `GET` with a Name: file below the current folder → Length, Time, Type, then the body in
-  packets (file read in 8 KB pieces). Folder → *Forbidden*; missing → *Not Found*.
-- `PUT` with Body (`FTP=WRITE` only, else *Forbidden*): like OPP receive (§7.1) into the current
-  folder, **no requester** (trusted device, explicit setting); an existing name is **replaced**
-  (FTP semantics: the client asked for that name); `.part` file, then the old file is deleted
-  and the `.part` renamed (§9.3).
-- `PUT` without Body/End-of-Body = delete (`FTP=WRITE` only): file → `DeleteFile`; empty folder →
-  `DeleteFile`; non-empty folder → *Conflict*; missing → *Not Found*.
-- Every change is logged ("FTP: peer deleted 'x'").
-
-### 8.2 Client (jobs `LIST`, `GET`, `SEND FTP`, `DELETE`, `MKDIR`)
-
-- After `CONNECT`, `remote_dir` is entered component by component with `SETPATH` (flags 0x02,
-  *don't create*); any failure → error "remote folder not found", rc 10.
-- `LIST`: `GET` Type `x-obex/folder-listing`, body collected in memory (cap 256 KB), parsed by
-  `obx_xml_scan` and printed: `<dir>` or size, date `YYYY-MM-DD HH:MM`, name.
-- `GET`: `GET` with Name, body written to `AS` (default: the name in the current directory),
-  `.part` + rename, date from Time.
-- `SEND FTP`: as OPP push (§7.2) but over the FTP session in `remote_dir`; the remote replaces
-  existing files.
-- `DELETE`: `PUT` final with Name only. `MKDIR`: `SETPATH` flags 0 with Name (creates and enters),
-  then `SETPATH` backup.
-
-### 8.3 Folder listing (`obx_xml.c`)
-
-Writer (`obx_xml_begin`, `obx_xml_entry`, `obx_xml_end`), UTF-8 output, attribute values escaped
-(`& < > " '`):
-
-```xml
-<?xml version="1.0"?>
-<!DOCTYPE folder-listing SYSTEM "obex-folder-listing.dtd">
-<folder-listing version="1.0">
-<parent-folder/>
-<folder name="Pictures" modified="20261210T153000"/>
-<file name="readme.txt" size="1234" modified="20261209T101500"/>
-</folder-listing>
-```
-
-`<parent-folder/>` only below the root. Entries from `Examine`/`ExNext` of the folder, folders
-first, both in directory order. `user-perm` attributes are not written.
-
-Scanner (`obx_xml_scan(buf, len, cb, user)`): finds `<folder` and `<file` tags, reads the
-attributes `name`, `size`, `modified` (both quote kinds), decodes the five entities and numeric
-`&#n;`, converts UTF-8 → Latin-1; everything else is skipped. No DTD, no nesting beyond that.
+Not in this cycle (X14). The complete FTP design is kept in Appendix A.
 
 ## 9. Names, character sets, dates (`obx_names.c`)
 
@@ -410,10 +333,9 @@ attributes `name`, `size`, `modified` (both quote kinds), decodes the five entit
   0x0000–0x00FF kept, surrogate pairs and others → `_`; stops at the UTF-16 NUL.
 - `UWORD obx_latin1_to_utf16(const char *in, UBYTE *out, UWORD size)`: adds the terminating NUL
   (OBEX Name headers are NUL-terminated UTF-16).
-- `obx_utf8_to_latin1`, `obx_latin1_to_utf8` for the folder listing.
 - Latin-1 only: AmigaOS 3.x uses ISO-8859-1; other code pages are not handled.
 
-### 9.2 Sanitising (incoming names, OPP and FTP PUT)
+### 9.2 Sanitising (incoming names)
 
 1. Path part removed (anything up to the last `/` or `\`): phones sometimes send paths.
 2. `:` `/` `*` `?` `#` `"` and characters < 0x20 or 0x7F–0x9F → `_`. Leading and trailing spaces
@@ -427,8 +349,7 @@ attributes `name`, `size`, `modified` (both quote kinds), decodes the five entit
    counter kept by the process; the next number if that name exists). 16 characters: valid on
    every file system, OFS included.
 2. **Final name** chosen at the start: the sanitised name if no object of that name exists, else
-   `base_2.ext`, `base_3.ext`, … up to `_99` (then *Internal Error*). FTP `PUT` instead keeps the
-   name and replaces the old file at the end (§8.1).
+   `base_2.ext`, `base_3.ext`, … up to `_99` (then *Internal Error*).
 3. **At the end:** `Rename(part, final)`. If it fails with `ERROR_INVALID_COMPONENT_NAME` (OFS/FFS
    30-character limit), the base is shortened so that the name is ≤ 30 characters (extension
    kept, at most 4 characters after the dot) and the uniqueness check of step 2 is repeated. If
@@ -448,7 +369,7 @@ application/octet-stream. Matching is case-insensitive.
 - ISO 8601 `YYYYMMDDTHHMMSS` (local) or with `Z` (UTC). `Z` is converted with
   `locale.library` `loc_GMTOffset` when available, else taken as local.
 - 4-byte Time (0xC4): seconds since 1970-01-01 UTC, same conversion.
-- Outgoing: local time without `Z` (OPP and FTP listings).
+- Outgoing: local time without `Z`.
 - `DateStamp` ↔ calendar through `utility.library` `Amiga2Date`/`Date2Amiga`.
 
 ## 10. Settings (`obx_prefs.c`)
@@ -461,10 +382,8 @@ not kept).
 struct ObxPrefs {
     char  inbox[256];              /* INBOX, default "SYS:BTInbox" */
     UBYTE accept;                  /* ACCEPT: OBX_ACC_TRUSTED (default), ASK, ALL, NEVER */
-    UBYTE ftp;                     /* FTP: OBX_FTP_OFF (default), READ, WRITE */
     UBYTE appicon;                 /* APPICON: 1 (default) */
     UBYTE progress;                /* PROGRESS: 0 = only for asked/started transfers (default), 1 = always */
-    char  ftproot[256];            /* FTPROOT, default "" = the inbox */
     ULONG maxsize;                 /* MAXSIZE in bytes, 0 = no limit (default) */
     char  logfile[256];            /* LOGFILE, default "" = none */
 };
@@ -477,8 +396,7 @@ struct ObxPrefs {
 - **Settings window** (`obx_prefs_window(void)`, GadTools, font-sensitive layout like the
   preferences program): *Inbox* (string + *Choose…* ASL drawer requester), *Accept files from*
   (cycle: trusted devices without asking / always ask / everyone without asking / nobody),
-  *FTP server* (cycle: off / read only / read and write), *FTP folder* (string + *Choose…*; empty
-  = inbox), *Maximum size (KB)* (integer, 0 = no limit), *AppIcon on Workbench* (checkbox),
+  *Maximum size (KB)* (integer, 0 = no limit), *AppIcon on Workbench* (checkbox),
   *Progress for every transfer* (checkbox), buttons *Save*, *Use*, *Cancel*. *Save/Use* write the
   file(s) and, in `SERVE`, apply at once (`obx_dev_apply_prefs`, AppIcon on/off); started
   standalone, the window only writes the files and tells a running server to reload
@@ -500,7 +418,7 @@ Gadgets: Accept|Refuse
 ```
 
 Size as "2.4 MB", "830 KB", "512 bytes", or "unknown size". One requester at a time; a second
-incoming object (FTP has no requester; OPP is one session) cannot need one. Timeout 30 s
+incoming object cannot need one (one OPP session at a time). Timeout 30 s
 (`obx_timer`) → `FreeSysRequest`, refuse. If the requester cannot open (no screen): refuse.
 
 ### 11.2 Progress window
@@ -542,12 +460,10 @@ typed), buttons *Send* and *Cancel*. Double-click = *Send*.
 `ReadArgs` template:
 
 ```
-SERVE/S,STOP/S,SEND/S,LIST/S,GET/S,DELETE/S,MAKEDIR/S,SETTINGS/S,
-TO/K,FTP/S,DIR/K,NAME/K,AS/K,INBOX/K,QUIET/S,FILES/M
+SERVE/S,STOP/S,SEND/S,SETTINGS/S,TO/K,INBOX/K,QUIET/S,FILES/M
 ```
 
-Exactly one action switch (else usage, rc 20). Checks: `SEND` needs `TO` and `FILES`; `LIST`
-needs `TO`; `GET`/`DELETE`/`MAKEDIR` need `TO` and `NAME`; `FILES` patterns are expanded with
+Exactly one action switch (else usage, rc 20). Checks: `SEND` needs `TO` and `FILES`; `FILES` patterns are expanded with
 `MatchFirst`/`MatchNext` (directories skipped with a note).
 
 - **Single instance:** public port `"BTObex"` (`FindPort` under `Forbid`). `SERVE` with a port
@@ -566,8 +482,7 @@ needs `TO`; `GET`/`DELETE`/`MAKEDIR` need `TO` and `NAME`; `FILES` patterns are 
 set(OBX_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/obx_main.c  ${CMAKE_CURRENT_LIST_DIR}/obx_dev.c
     ${CMAKE_CURRENT_LIST_DIR}/obx_loop.c  ${CMAKE_CURRENT_LIST_DIR}/obx_session.c
-    ${CMAKE_CURRENT_LIST_DIR}/obx_opp.c   ${CMAKE_CURRENT_LIST_DIR}/obx_ftp.c
-    ${CMAKE_CURRENT_LIST_DIR}/obx_xml.c   ${CMAKE_CURRENT_LIST_DIR}/obx_names.c
+    ${CMAKE_CURRENT_LIST_DIR}/obx_opp.c   ${CMAKE_CURRENT_LIST_DIR}/obx_names.c
     ${CMAKE_CURRENT_LIST_DIR}/obx_fs.c    ${CMAKE_CURRENT_LIST_DIR}/obx_ui.c
     ${CMAKE_CURRENT_LIST_DIR}/obx_wb.c    ${CMAKE_CURRENT_LIST_DIR}/obx_prefs.c)
 set(OBX_BTSTACK_SOURCES               # compiled, never modified
@@ -597,7 +512,7 @@ tools/entry.S tools/startup.c tools/btclient.c ${OBX_SOURCES} ${OBX_BTSTACK_SOUR
   "Start file exchange at boot?" (default yes) → add after the `BoingTooth START` line in
   `S:User-Startup`: `Run >NIL: Stack 16384 BTObex SERVE` (in the same BoingTooth block the
   installer already manages).
-- README: "File exchange" section (send, receive, FTP, settings; `SERVE` follows `BoingTooth
+- README: "File exchange" section (send, receive, settings; `SERVE` follows `BoingTooth
   STOP`/`START` by itself), the non-commercial note covering `BTObex`.
 
 ## 15. BTstack APIs used
@@ -605,7 +520,7 @@ tools/entry.S tools/startup.c tools/btclient.c ${OBX_SOURCES} ${OBX_BTSTACK_SOUR
 | File (`src/`) | Functions / definitions |
 |---|---|
 | `classic/obex_parser.h` | `obex_parser_init_for_request`, `obex_parser_init_for_response`, `obex_parser_process_data`, `obex_parser_get_operation_info`, `obex_parser_header_store` |
-| `classic/obex_message_builder.h` | `obex_message_builder_request_create_connect/disconnect/put/get/abort/set_path`, `…_response_create_connect`, `…_response_update_code`, `…_header_add_name/type/length/variable/word/target/who/body/end_of_body`, `…_get_message_length` |
+| `classic/obex_message_builder.h` | `obex_message_builder_request_create_connect/disconnect/put/abort`, `…_response_create_connect`, `…_response_update_code`, `…_header_add_name/type/length/variable/body/end_of_body`, `…_get_message_length` |
 | `classic/obex.h` | opcodes, header IDs, `OBEX_RESP_*` |
 | `btstack_util.h` | `big_endian_read_16/32`, `big_endian_store_16/32` |
 
@@ -617,7 +532,7 @@ Not used: `goep_client`, `goep_server`, `pbap_*`, `obex_srm_*`, anything that ne
 |---|---|
 | Device not present / API < 2 (`btc_open` refuses) | "boingtooth.device 2 or newer needed": `SERVE` rc 20, Shell commands rc 10 |
 | Stack stopped (`SERVE`) | sessions ended with `STOPPED`; polls every 2 s; re-claims when running again; never keeps the stack up |
-| `RFCSERVICE` → `BTERR_INUSE` | "another program serves OPP/FTP": that service off, the other may work |
+| `RFCSERVICE` → `BTERR_INUSE` | "another program receives files": receiving off, sending still works |
 | Inbox missing at `SERVE` | `CreateDir` once; failure → OPP answers *Service Unavailable*, one requester |
 | Disk full during receive | *Entity Too Large*, `.part` deleted, logged |
 | Remote refuses a file | counted, next file, rc 5 |
@@ -632,7 +547,7 @@ Listed in [../TESTPLAN.md](../TESTPLAN.md) test 12; this package adds:
 2. Names: accented UTF-8, 60 characters on FFS (shortened), existing name (`_2`), vCard
    without name, a name with `:` and `/`.
 3. `ACCEPT` four values; requester timeout 30 s; `MAXSIZE`.
-4. FTP root jail: `SETPATH ..` at the root, a Name with `/`, `:` or `..`, depth 17.
+4. A CONNECT with a Target (e.g. an FTP client) is refused with *Service Unavailable*.
 5. `SERVE` across a plain `BoingTooth STOP` / `START` (the stack really stops), and across
    `BTCMD_POWER` off/on.
 6. Workbench: drop of 3 files and a drawer, Tools menu with selected icons, queue of 2 jobs.
@@ -644,7 +559,7 @@ Listed in [../TESTPLAN.md](../TESTPLAN.md) test 12; this package adds:
 |---|---|---|
 | P5 | server channels 3/4, claims, listener by channel, per-service profile reports | P5 §16 |
 | P7 | header additions, API version 2, weak openers (`BTOPF_WEAK`), devwin names, CMake target, installer, README | INTEGRATION §7, P7 §15 |
-| P3 | `CORE_RFCOMM_CHANNEL_OPP/FTP` | INTEGRATION §7.2 |
+| P3 | `CORE_RFCOMM_CHANNEL_OPP` | INTEGRATION §7.2 |
 
 ## 19. Points closed in F2' (STUDY-FILES §10)
 
@@ -653,3 +568,88 @@ Listed in [../TESTPLAN.md](../TESTPLAN.md) test 12; this package adds:
 3. Inbox missing: §16 above.
 4. Character set: Latin-1 only (§9.1).
 5. Stack 16 KB, memory per session ≈ 29 KB (§3).
+
+---
+
+## Appendix A — FTP (designed, deferred by X14, not implemented)
+
+This appendix keeps the FTP design made before X14, so that a later cycle can start from it. It
+is **not** part of this cycle and nothing here is implemented. A later FTP cycle would also bring
+back, beyond the text below:
+
+- device side (P5): RFCOMM channel 4 service, profile `"FTP"` with `BTPROF_FTP` (bit 8), SDP
+  record (FTP UUID 0x1106, version 0x0102, name "BoingTooth File Transfer"), `BTRFC_SERVER_FTP`
+  4 accepted by `BTCMD_RFCSERVICE`; the P5 §16 service list gets an FTP entry;
+- `C:BTObex`: files `obx_ftp.c` and `obx_xml.c`; `struct ObxSession` fields `service` and
+  `conn_id`; Target/Who/Connection-ID handling in the session engine; `SETPATH`; response
+  *Conflict* (0xC9); UTF-8 ↔ Latin-1 conversions; the FTP `PUT` rule "replace the existing
+  name"; settings `FTP=OFF|READ|WRITE` (default `OFF`) and `FTPROOT=` (default the inbox) with
+  their gadgets; commands `LIST`, `GET`, `DELETE`, `MAKEDIR` and the `FTP`, `DIR`, `NAME`, `AS`
+  arguments; `struct ObxJob` fields `remote_dir`, `name`, `as`;
+- tests: TESTPLAN test 12 FTP steps (server from Linux, client against `obexd`, root jail).
+
+### A.1 Server
+
+- **Who may connect:** `CONNECT` with Target = FTP UUID
+  `F9EC7BC4-953C-11D2-984E-525400DC9E09`, from a device for which `obx_dev_trusted()` is TRUE
+  (X6). Otherwise *Forbidden* and the session ends after the response. `FTP=OFF` never gets here
+  (not claimed).
+- **Connection:** response carries `Connection-ID` (a counter, never 0) and `Who` = the UUID.
+- **Current folder:** `struct ObxFtpPath { UBYTE depth; char comp[16][108]; }` relative to
+  `FTPROOT`; the lock is never kept across requests: every operation builds
+  `FTPROOT/comp/.../name` and locks it fresh. Depth is limited to 16.
+- **Name checks** (`obx_fs_name_ok`): reject empty, `.`, `..`, names with `/`, `:`, control
+  characters, or longer than 107 bytes after conversion → *Forbidden* / *Bad Request*.
+- `SETPATH` (flags bit 0 *backup*, bit 1 *don't create*):
+  - backup: depth 0 → *Not Found*; else depth − 1 (a Name with backup then descends into it).
+  - no Name or empty Name, no backup: back to the root.
+  - Name: existing folder → enter; missing and bit 1 clear and `FTP=WRITE` → `CreateDir`, enter;
+    missing otherwise → *Not Found*; a file → *Not Found*; depth 16 → *Forbidden*.
+- `GET` with Type `x-obex/folder-listing` (Name empty or absent = current folder; a Name =
+  that subfolder): listing generated into a temporary memory buffer (§A.3, growing in 4 KB steps,
+  cap 256 KB → *Internal Error* beyond), then sent like a file body (*Continue* + Body packets,
+  last *Success* + End-of-Body, Length header in the first response).
+- `GET` with a Name: file below the current folder → Length, Time, Type, then the body in
+  packets (file read in 8 KB pieces). Folder → *Forbidden*; missing → *Not Found*.
+- `PUT` with Body (`FTP=WRITE` only, else *Forbidden*): like OPP receive (§7.1) into the current
+  folder, **no requester** (trusted device, explicit setting); an existing name is **replaced**
+  (FTP semantics: the client asked for that name); `.part` file, then the old file is deleted
+  and the `.part` renamed (§9.3).
+- `PUT` without Body/End-of-Body = delete (`FTP=WRITE` only): file → `DeleteFile`; empty folder →
+  `DeleteFile`; non-empty folder → *Conflict*; missing → *Not Found*.
+- Every change is logged ("FTP: peer deleted 'x'").
+
+### A.2 Client (jobs `LIST`, `GET`, `SEND FTP`, `DELETE`, `MKDIR`)
+
+- After `CONNECT`, `remote_dir` is entered component by component with `SETPATH` (flags 0x02,
+  *don't create*); any failure → error "remote folder not found", rc 10.
+- `LIST`: `GET` Type `x-obex/folder-listing`, body collected in memory (cap 256 KB), parsed by
+  `obx_xml_scan` and printed: `<dir>` or size, date `YYYY-MM-DD HH:MM`, name.
+- `GET`: `GET` with Name, body written to `AS` (default: the name in the current directory),
+  `.part` + rename, date from Time.
+- `SEND FTP`: as OPP push (§7.2) but over the FTP session in `remote_dir`; the remote replaces
+  existing files.
+- `DELETE`: `PUT` final with Name only. `MKDIR`: `SETPATH` flags 0 with Name (creates and enters),
+  then `SETPATH` backup.
+
+### A.3 Folder listing (`obx_xml.c`)
+
+Writer (`obx_xml_begin`, `obx_xml_entry`, `obx_xml_end`), UTF-8 output, attribute values escaped
+(`& < > " '`):
+
+```xml
+<?xml version="1.0"?>
+<!DOCTYPE folder-listing SYSTEM "obex-folder-listing.dtd">
+<folder-listing version="1.0">
+<parent-folder/>
+<folder name="Pictures" modified="20261210T153000"/>
+<file name="readme.txt" size="1234" modified="20261209T101500"/>
+</folder-listing>
+```
+
+`<parent-folder/>` only below the root. Entries from `Examine`/`ExNext` of the folder, folders
+first, both in directory order. `user-perm` attributes are not written.
+
+Scanner (`obx_xml_scan(buf, len, cb, user)`): finds `<folder` and `<file` tags, reads the
+attributes `name`, `size`, `modified` (both quote kinds), decodes the five entities and numeric
+`&#n;`, converts UTF-8 → Latin-1; everything else is skipped. No DTD, no nesting beyond that.

@@ -1,7 +1,8 @@
 # BoingTooth — file exchange: feasibility study and design proposal
 
-Date: 2026-12-10. Status: **decisions X0–X13 approved by the user (2026-12-10); F1' and F2'
-done, next F3' (headers).** No code yet. Detailed designs: [design/P8-obex.md](design/P8-obex.md) and
+Date: 2026-12-10. Status: **decisions X0–X14 approved by the user (2026-12-10); F1' and F2'
+done, next F3' (headers).** **Scope of this cycle: OPP only (X14).** The FTP parts of this study
+are kept for a later cycle and are not implemented now; where this file and X14 differ, X14 wins. No code yet. Detailed designs: [design/P8-obex.md](design/P8-obex.md) and
 [design/P5-serial.md](design/P5-serial.md) §16; API in [design/INTEGRATION.md](design/INTEGRATION.md) §7.
 
 Inputs: [STUDY.md](STUDY.md), [DESIGN.md](DESIGN.md), [design/INTEGRATION.md](design/INTEGRATION.md),
@@ -48,19 +49,30 @@ BTstack at our pin (checked in `third_party/btstack/src/classic/`):
 | # | Topic | Proposal |
 |---|---|---|
 | **X0** | **Method** | File exchange is a **second design cycle** (F1'–F6', §8). The rule "an existing file changes only to fix a bug" is **suspended once, for this cycle only, and only for the files listed in §7.2**: each of them is changed once, in its final form, in one commit. Every other existing file stays untouched. `AGENTS.md` gets one line recording the exception. |
-| X1 | Profiles | **OPP server and client, FTP server and client.** OPP is the one phones and Windows use; FTP server lets Linux/macOS browse an Amiga folder; FTP client costs little once the OBEX client exists and reaches Linux and older phones. |
+| X1 | Profiles | *(Narrowed by X14: OPP only in this cycle.)* **OPP server and client, FTP server and client.** OPP is the one phones and Windows use; FTP server lets Linux/macOS browse an Amiga folder; FTP client costs little once the OBEX client exists and reaches Linux and older phones. |
 | X2 | Transport | **GOEP 1.1 over RFCOMM only.** No L2CAP/ERTM, no SRM. SDP records announce OPP 1.1 (0x0101) and FTP 1.2 (0x0102) without the GOEP L2CAP PSM attribute, so every client falls back to RFCOMM. Enabling ERTM would change P2's configuration and L2CAP behaviour for every profile: not worth it for this. |
 | X3 | Where OBEX runs | **Outside `boingtooth.device`, in a new client program**, like the codecs run in `boingtooth.audio` and not in the device. The device only gives RFCOMM channels (P5, already there) plus the two new server channels and their SDP records (§5). Reasons: file I/O never blocks the BT task (A2DP and HID keep their timing); the device grows by a few hundred lines, not by an OBEX stack; a crash in a file transfer cannot take down Bluetooth. |
 | X4 | New binary | **`C:BTObex`**, one program: a resident server (`BTObex SERVE`, started from `S:User-Startup` after `BoingTooth START`) and Shell commands for sending and browsing. Workbench integration (AppIcon, Tools menu) lives in the server. |
 | X5 | Incoming files | Saved in an **inbox folder**, default `SYS:BTInbox` (the installer asks; created if missing). Policy `ACCEPT=TRUSTED` by default: files from devices marked *trusted* are accepted silently; from other devices a requester asks *Accept / Refuse* (30 s, then refused). `ACCEPT=ASK` always asks; `ACCEPT=ALL` never asks; `ACCEPT=NEVER` turns OPP receiving off. |
-| X6 | FTP server security | **Off by default** (`FTP=OFF`). `FTP=READ` or `FTP=WRITE` serves **one root folder** (`FTPROOT=`, default the inbox), never above it (`/` and `..` stop at the root, assigns and `:` in names are refused). Only **paired and trusted** devices may connect; others are declined at the RFCOMM level. |
+| X6 | FTP server security *(deferred, X14)* | **Off by default** (`FTP=OFF`). `FTP=READ` or `FTP=WRITE` serves **one root folder** (`FTPROOT=`, default the inbox), never above it (`/` and `..` stop at the root, assigns and `:` in names are refused). Only **paired and trusted** devices may connect; others are declined at the RFCOMM level. |
 | X7 | SDP records only while served | The OPP and FTP SDP records exist only while `BTObex SERVE` runs (and, for FTP, only when `FTP` is not `OFF`). A phone never sees a service that would then refuse it. |
 | X8 | File names | OBEX names are UTF-16: converted to ISO-8859-1, unmappable characters become `_`, `/ : *` and control characters become `_`. The name is first created as it is; if the file system refuses it (`ERROR_INVALID_COMPONENT_NAME`, OFS/FFS 30-character limit), it is shortened to 30 characters keeping the extension. A name that exists gets `_2`, `_3`, … before the extension. Objects without a name (vCards) are saved as `contact.vcf`. The OBEX `Time` header sets the file date. Outgoing names: Latin-1 → UTF-16. |
 | X9 | Not included | GOEP 2.0 / L2CAP / SRM, OBEX authentication (the Bluetooth link is already authenticated and encrypted), PBAP, MAP, BIP, IrMC sync, OPP business-card pull/exchange (answered *Not Found*), more than one session at a time per service. |
 | X10 | Settings | Text file `ENVARC:BoingTooth/BTObex.prefs` (`KEY=VALUE`, copied to `ENV:`), owned by `BTObex`; a small GadTools settings window in `BTObex` (Workbench Tools menu "Bluetooth file exchange…"). The preferences program `SYS:Prefs/BoingTooth` is not extended (it only learns the names of the two new profile bits). |
 | X12 | Stopping Bluetooth | (User's answer, 2026-12-10.) `BTObex SERVE` steps aside: a plain `BoingTooth STOP` stops the stack even while it runs. New opener flag `BTOPF_WEAK` in `boingtooth.device` (P7 §15): such an opener never starts the stack and does not keep it running. |
 | X13 | Defaults confirmed | (User's answers, 2026-12-10.) Inbox `SYS:BTInbox`; `ACCEPT=TRUSTED`; the installer proposes starting `BTObex SERVE` at boot (default yes). |
+| X14 | Scope (user's decision, 2026-12-10) | **This cycle implements OPP only** (receive and send). FTP (server and client) stays studied here and in [design/P8-obex.md](design/P8-obex.md) Appendix A, for a possible later cycle. Reason: public BTstack has no OPP/FTP profile code (its README lists OPP and MAP, but the sources are not in the public repository), so the profile logic is ours; FTP is most of it, OPP covers what phones and Windows use. The device reserves FTP's numbers without implementing them: profile bit 8 and RFCOMM channel 4 stay unused, `BTCMD_RFCSERVICE` accepts only the OPP channel. |
 | X11 | License | `BTObex` compiles BTstack's OBEX files, so it falls under the same non-commercial terms as the rest of the package (D2). Our own files: MPL-2.0. |
+
+### 3.1 What X14 changes in the rest of this study
+
+| Section | In this cycle |
+|---|---|
+| §5 device side | channel 3, profile `"OPP"`, `BTPROF_OPP` (bit 7) only; no channel-4 service, no `"FTP"` profile, no `BTPROF_FTP` |
+| §5.3 limits | RFCOMM services 3 of 4, SDP records 6 of 8, profiles 6 of 8, SDP pool 1324 of 2048 |
+| §6 `BTObex` | commands `SERVE`, `STOP`, `SEND` (OPP), `SETTINGS`; no `LIST`, `GET`, `DELETE`, `MAKEDIR`, no `FTP`/`DIR`/`NAME`/`AS`; settings without `FTP`/`FTPROOT`; no `obx_ftp.c`, no `obx_xml.c` |
+| §7.2 files | as listed, minus the FTP items |
+| §9 test 12 | FTP steps dropped; the binding test is TESTPLAN test 12 (OPP only) |
 
 ## 4. Architecture
 
@@ -273,14 +285,14 @@ Everything in `src/hw/`, `src/port/` (including `btstack_config.h`, §5.3), `src
 | `CMakeLists.txt` | P7 | target `BTObex` (C/), archive layout |
 | `install/Install-BoingTooth` | P7 | copies `C:BTObex`, asks for the inbox, optional `Run >NIL: BTObex SERVE` line in `S:User-Startup` |
 | `README.md`, `install/BoingTooth.readme` | P7 | feature list, usage |
-| `docs/STUDY.md`, `docs/DESIGN.md`, `docs/design/INTEGRATION.md`, `docs/TESTPLAN.md`, `AGENTS.md` | docs | decisions X0–X13, binary and package P8, API addendum, test 12, the X0 note |
+| `docs/STUDY.md`, `docs/DESIGN.md`, `docs/design/INTEGRATION.md`, `docs/TESTPLAN.md`, `AGENTS.md` | docs | decisions X0–X14, binary and package P8, API addendum, test 12, the X0 note |
 
 
 ## 8. Phases of this cycle
 
 | # | Phase | Output | Done when |
 |---|---|---|---|
-| F1' | Decisions | §3 approved or amended by the user | X0–X13 closed |
+| F1' | Decisions | §3 approved or amended by the user | X0–X14 closed |
 | F2' | Design | `docs/design/P8-obex.md` (every function, state machines, packet formats, error mapping), P5 addendum in `docs/design/P5-serial.md`, API addendum in INTEGRATION §4 | every file of §6.6 and §7.2 is fully described |
 | F3' | Interfaces | public header changes, `core.h`, `ser.h`/`ser_internal.h`, `obex/obex.h` | everything compiles together |
 | F4' | Implementation | P5 changes, then P8 files | everything compiles |

@@ -1236,22 +1236,25 @@ terminal program using `btserial.device` unit 0/1 and a small test program using
 
 ---
 
-## 16. Addendum, second cycle: OBEX server channels (file exchange)
+## 16. Addendum, second cycle: OBEX Object Push server channel (file exchange)
 
-Approved 2026-12-10 (decisions X0–X13 in [../STUDY-FILES.md](../STUDY-FILES.md)). P5 offers two
-more RFCOMM server channels, for Object Push (OPP) and File Transfer (FTP), whose SDP records
-exist only while one opener has *claimed* them. The OBEX protocol itself runs in `C:BTObex`
-(P8, [P8-obex.md](P8-obex.md)); for P5 an OBEX channel is an ordinary RFCOMM channel (ring,
-credits, `CMD_READ`/`CMD_WRITE`, `RFCCLOSE`, all unchanged). `btserial.device` is not touched and
-behaves exactly as before. This section is binding over §1–§15 where they differ.
+Approved 2026-12-10 (decisions X0–X14 in [../STUDY-FILES.md](../STUDY-FILES.md); X14: OPP only in
+this cycle). P5 offers one more RFCOMM server channel, for Object Push (OPP), whose SDP record
+exists only while one opener has *claimed* it. The OBEX protocol itself runs in `C:BTObex` (P8,
+[P8-obex.md](P8-obex.md)); for P5 an OPP channel is an ordinary RFCOMM channel (ring, credits,
+`CMD_READ`/`CMD_WRITE`, `RFCCLOSE`, all unchanged). `btserial.device` is not touched and behaves
+exactly as before. This section is binding over §1–§15 where they differ.
+
+FTP (File Transfer) is **not** part of this cycle: RFCOMM channel 4 and profile bit 8 are
+reserved for it and stay unused (no service, no record, no constant in the public header).
 
 ### 16.1 Files
 
 | File | Change |
 |---|---|
-| `src/serial/ser_obex.c` | **new**: OBEX RFCOMM services, the `OPP` and `FTP` profiles, SDP records, claims, `BTCMD_RFCSERVICE`, service helpers |
+| `src/serial/ser_obex.c` | **new**: OPP RFCOMM service, the `OPP` profile, its SDP record, the claim, `BTCMD_RFCSERVICE`, service helpers |
 | `src/serial/ser_internal.h` | constants, `service` field, claim state, prototypes of `ser_obex.c`, new `ser_cmd_find_listener` signature |
-| `src/serial/ser_channel.c` | `ser_init`/`ser_shutdown` call `ser_obex_init`/`ser_obex_shutdown`; profile report and `BTEV_RFC_STATE` per service; `ser_opener_gone` releases claims |
+| `src/serial/ser_channel.c` | `ser_init`/`ser_shutdown` call `ser_obex_init`/`ser_obex_shutdown`; profile report and `BTEV_RFC_STATE` per service; `ser_opener_gone` releases the claim |
 | `src/serial/ser_spp.c` | incoming policy per server channel; `service` of outgoing channels; SPP-only parking and profile disconnect |
 | `src/serial/ser_cmd.c` | listen with `BTRFCF_SERVER`; listener matching by server channel; handler table entry |
 | `src/serial/sources.cmake` | adds `ser_obex.c` |
@@ -1263,15 +1266,10 @@ behaves exactly as before. This section is binding over §1–§15 where they di
 ```c
 #define SER_SVC_SPP             0      /* SerChannel.service */
 #define SER_SVC_OPP             1
-#define SER_SVC_FTP             2
 #define SER_OPP_SERVER_CHANNEL  CORE_RFCOMM_CHANNEL_OPP   /* 3 */
-#define SER_FTP_SERVER_CHANNEL  CORE_RFCOMM_CHANNEL_FTP   /* 4 */
 #define SER_OPP_UUID16          0x1105
-#define SER_FTP_UUID16          0x1106
 #define SER_OPP_SERVICE_NAME    "BoingTooth Object Push"
-#define SER_FTP_SERVICE_NAME    "BoingTooth File Transfer"
 #define SER_OPP_VERSION         0x0101 /* OPP 1.1: GOEP 1.1 over RFCOMM, no L2CAP PSM (X2) */
-#define SER_FTP_VERSION         0x0102 /* FTP 1.2: same reason                              */
 #define SER_COD_OBJECT_TRANSFER 0x00100000UL
 ```
 
@@ -1279,80 +1277,75 @@ behaves exactly as before. This section is binding over §1–§15 where they di
 slots stay SPP). `struct SerGlobals` gains:
 
 ```c
-    APTR   obex_owner[2];      /* claimer of OPP [0] and FTP [1]; NULL = not claimed */
-    UBYTE  obex_registered;    /* bit 0: RFCOMM service 3, bit 1: service 4 */
-    UBYTE  obex_pad[3];
+    APTR   opp_owner;          /* claimer of the OPP channel; NULL = not claimed */
+    UBYTE  opp_registered;     /* RFCOMM service 3 registered */
+    UBYTE  opp_pad[3];
 ```
 
-`sdp_record[]` is reused as scratch for the OBEX records (P3 calls the creators one at a time).
+`sdp_record[]` is reused as scratch for the OPP record (P3 calls the creators one at a time).
 
 ### 16.3 `ser_obex.c`
 
 | Function | Behaviour |
 |---|---|
-| `BTErr ser_obex_init(void)` | `rfcomm_register_service_with_initial_credits(ser_packet_handler, 3 / 4, 0xffff, SER_INITIAL_CREDITS)` for both channels (`RFCOMM_CHANNEL_ALREADY_REGISTERED` → `BTERR_BUSY`, memory → `BTERR_NOMEM`, else `err_from_status`); sets `obex_registered` bits; `core_register_profile(&ser_opp_profile)` and `(&ser_ftp_profile)`, each followed at once by `core_profile_enable(p, FALSE)` (X7). Any failure: undo what was done (`ser_obex_shutdown`) and return the error; `ser_init` then fails as for SPP. |
-| `void ser_obex_shutdown(void)` | `rfcomm_unregister_service` for each registered channel; claims cleared (`obex_owner[] = NULL`). |
-| `LONG ser_cmd_service(struct IOBTReq *io)` | `BTCMD_RFCSERVICE`. `iobt_Arg1` = 3 or 4 (else `BTERR_BADPARAM`; 1 is refused with `BTERR_BADPARAM`), `iobt_Arg2` = 1 claim / 0 release (else `BTERR_BADPARAM`). **Claim:** owner NULL → owner = `dev_opener(io)`, `core_profile_enable(p, TRUE)`, log INFO; owner = caller → `BT_OK` (idempotent: `C:BTObex` re-claims after every stack start); other owner → `BTERR_INUSE`. **Release:** owner = caller → `ser_obex_release(svc)`; not claimed → `BT_OK`; other owner → `BTERR_INUSE`. Never held. |
-| `static void ser_obex_release(UBYTE svc)` | `core_profile_enable(p, FALSE)`; every listener with `BTRFCF_SERVER` on that channel is removed and completed with `BTERR_ABORTED`; `obex_owner = NULL`. Open channels on that server are left alone (their owner closes them). |
-| `void ser_obex_opener_gone(APTR opener)` | releases every service whose owner is `opener`. Called by `ser_opener_gone` **before** the opener's listeners and channels are handled. |
-| `APTR ser_obex_owner(UBYTE svc)` | the claimer, NULL for SPP or unclaimed. |
-| `UBYTE ser_service_of_channel(UBYTE server_channel)` | 3 → OPP, 4 → FTP, else SPP. |
-| `UBYTE ser_service_of_uuid(UWORD uuid16)` | 0x1105 → OPP, 0x1106 → FTP, else SPP. |
-| `UBYTE ser_server_channel_of(UBYTE svc)` | SPP → 1, OPP → 3, FTP → 4. |
-| `const struct CoreProfile *ser_profile_of(UBYTE svc)` | `&ser_spp_profile`, `&ser_opp_profile`, `&ser_ftp_profile`. |
-| `UBYTE ser_profb_of(UBYTE svc)` | `BTPROFB_SPP`, `BTPROFB_OPP`, `BTPROFB_FTP`. |
-| `UWORD ser_opp_create_sdp_record(UBYTE *buf, UWORD size, UBYTE index, ULONG handle)`, `ser_ftp_create_sdp_record(...)` | index 0 only (else 0). Build in `ser_g.sdp_record` (§16.4), `de_get_len` ≤ `size` and ≤ 150 else return 0 (P3 logs and skips the record), copy to `buf`. |
+| `BTErr ser_obex_init(void)` | `rfcomm_register_service_with_initial_credits(ser_packet_handler, 3, 0xffff, SER_INITIAL_CREDITS)` (`RFCOMM_CHANNEL_ALREADY_REGISTERED` → `BTERR_BUSY`, memory → `BTERR_NOMEM`, else `err_from_status`); `opp_registered = 1`; `core_register_profile(&ser_opp_profile)` followed at once by `core_profile_enable(&ser_opp_profile, FALSE)` (X7). Any failure: undo (`ser_obex_shutdown`) and return the error; `ser_init` then fails as for SPP. |
+| `void ser_obex_shutdown(void)` | `rfcomm_unregister_service(3)` if registered; `opp_owner = NULL`. |
+| `LONG ser_cmd_service(struct IOBTReq *io)` | `BTCMD_RFCSERVICE`. `iobt_Arg1` must be 3 (`BTRFC_SERVER_OPP`), anything else → `BTERR_BADPARAM`; `iobt_Arg2` = 1 claim / 0 release (else `BTERR_BADPARAM`). **Claim:** owner NULL → owner = `dev_opener(io)`, `core_profile_enable(&ser_opp_profile, TRUE)`, log INFO; owner = caller → `BT_OK` (idempotent: `C:BTObex` re-claims after every stack start); other owner → `BTERR_INUSE`. **Release:** owner = caller → `ser_obex_release()`; not claimed → `BT_OK`; other owner → `BTERR_INUSE`. Never held. |
+| `static void ser_obex_release(void)` | `core_profile_enable(&ser_opp_profile, FALSE)`; every listener with `BTRFCF_SERVER` on channel 3 is removed and completed with `BTERR_ABORTED`; `opp_owner = NULL`. Open OPP channels are left alone (their owner closes them). |
+| `void ser_obex_opener_gone(APTR opener)` | releases the claim if `opener` owns it. Called by `ser_opener_gone` **before** the opener's listeners and channels are handled. |
+| `APTR ser_obex_owner(void)` | the claimer, NULL if unclaimed. |
+| `UBYTE ser_service_of_channel(UBYTE server_channel)` | 3 → OPP, else SPP. |
+| `UBYTE ser_service_of_uuid(UWORD uuid16)` | 0x1105 → OPP, else SPP. |
+| `const struct CoreProfile *ser_profile_of(UBYTE svc)` | `&ser_spp_profile` or `&ser_opp_profile`. |
+| `UBYTE ser_profb_of(UBYTE svc)` | `BTPROFB_SPP` or `BTPROFB_OPP`. |
+| `UWORD ser_opp_create_sdp_record(UBYTE *buf, UWORD size, UBYTE index, ULONG handle)` | index 0 only (else 0). Build in `ser_g.sdp_record` (§16.4), `de_get_len` ≤ `size` and ≤ 150 else return 0 (P3 logs and skips the record), copy to `buf`. |
 | `BTErr ser_obex_profile_connect(addr, type, connf)` | `BTERR_UNSUPPORTED` (passive, as SPP). |
-| `void ser_opp_profile_disconnect(addr, type)`, `ser_ftp_profile_disconnect(addr, type)` | every channel of that service to `addr`: `close_reason = BTERR_DISCONNECTED`, `ser_chan_disconnect`. |
+| `void ser_opp_profile_disconnect(addr, type)` | every OPP channel to `addr`: `close_reason = BTERR_DISCONNECTED`, `ser_chan_disconnect`. |
 
-Profiles:
+The service helpers are written for a list of services (SPP, OPP) so that a later FTP cycle adds
+an entry rather than a new mechanism.
 
-| Field | `ser_opp_profile` | `ser_ftp_profile` |
-|---|---|---|
-| `name` | `"OPP"` | `"FTP"` |
-| `mask` | `BTPROF_OPP` | `BTPROF_FTP` |
-| `flags` | 0 | 0 |
-| `transport` / `priority` | classic / 3 | classic / 4 |
-| `cod_service` | `SER_COD_OBJECT_TRANSFER` | `SER_COD_OBJECT_TRANSFER` |
-| `sdp_record_size` / `sdp_records` | `SER_SDP_RECORD_SIZE` (150) / 1 | same |
-| `remote_uuids` | `{ 0x1105, 0 }` | `{ 0x1106, 0 }` |
-| callbacks | creator above, `ser_obex_profile_connect`, `ser_opp_profile_disconnect`, others NULL | same with FTP |
+Profile `ser_opp_profile`: name `"OPP"`, mask `BTPROF_OPP`, flags 0, classic, priority 3,
+`cod_service = SER_COD_OBJECT_TRANSFER`, `sdp_record_size = SER_SDP_RECORD_SIZE` (150),
+`sdp_records = 1`, `remote_uuids = { 0x1105, 0 }`, `create_sdp_record =
+ser_opp_create_sdp_record`, `connect = ser_obex_profile_connect`, `disconnect =
+ser_opp_profile_disconnect`, other callbacks NULL.
 
-### 16.4 SDP records (`de_*`, `classic/sdp_util.h`)
+### 16.4 SDP record (`de_*`, `classic/sdp_util.h`)
 
-Attributes in ascending order; `X` = 0x1105 / 0x1106, `ch` = 3 / 4, `v` = version, `name` from §16.2:
+Attributes in ascending order:
 
 | Attribute | Value |
 |---|---|
 | 0x0000 ServiceRecordHandle | `DE_UINT 32` handle |
-| 0x0001 ServiceClassIDList | sequence { `DE_UUID 16` X } |
-| 0x0004 ProtocolDescriptorList | sequence { {`DE_UUID` 0x0100 L2CAP}, {`DE_UUID` 0x0003 RFCOMM, `DE_UINT 8` ch}, {`DE_UUID` 0x0008 OBEX} } |
+| 0x0001 ServiceClassIDList | sequence { `DE_UUID 16` 0x1105 } |
+| 0x0004 ProtocolDescriptorList | sequence { {`DE_UUID` 0x0100 L2CAP}, {`DE_UUID` 0x0003 RFCOMM, `DE_UINT 8` 3}, {`DE_UUID` 0x0008 OBEX} } |
 | 0x0005 BrowseGroupList | sequence { `DE_UUID 16` 0x1002 } |
-| 0x0009 BluetoothProfileDescriptorList | sequence { { `DE_UUID 16` X, `DE_UINT 16` v } } |
-| 0x0100 ServiceName | `DE_STRING` name |
-| 0x0303 SupportedFormatsList (OPP only) | sequence { `DE_UINT 8` 0xFF } (any object) |
+| 0x0009 BluetoothProfileDescriptorList | sequence { { `DE_UUID 16` 0x1105, `DE_UINT 16` 0x0101 } } |
+| 0x0100 ServiceName | `DE_STRING` "BoingTooth Object Push" |
+| 0x0303 SupportedFormatsList | sequence { `DE_UINT 8` 0xFF } (any object) |
 
-No 0x0200 GOEP L2CAP PSM (X2). Both records are under 120 bytes; the 150-byte buffer is checked
+No 0x0200 GOEP L2CAP PSM (X2). The record is under 120 bytes; the 150-byte buffer is checked
 with `de_get_len`. Pool check: P3 reserves `sdp_record_size × sdp_records` — 4 × 256 (audio) +
-150 (SPP) + 150 + 150 = 1474 of `CORE_SDP_POOL` 2048. Records in the SDP server: 7 of
-`MAX_NR_SERVICE_RECORD_ITEMS` 8. RFCOMM services: 4 of `MAX_NR_RFCOMM_SERVICES` 4.
+150 (SPP) + 150 (OPP) = 1324 of `CORE_SDP_POOL` 2048. Records in the SDP server: 6 of
+`MAX_NR_SERVICE_RECORD_ITEMS` 8. RFCOMM services: 3 of `MAX_NR_RFCOMM_SERVICES` 4.
 
 ### 16.5 Changes to existing behaviour
 
 - **`RFCOPEN` listen** (`ser_open_impl`): accepted flags add `BTRFCF_SERVER`. With
-  `BTRFCF_SERVER`, `ro_Channel` must be 1, 3 or 4 (else `BTERR_BADPARAM`); for 3 and 4 the
-  caller must be the claimer (`ser_obex_owner(svc) == dev_opener(io)`; unclaimed →
-  `BTERR_NOTREADY`, claimed by another → `BTERR_INUSE`). Without the flag, or with channel 1, a
-  listener is an SPP listener as before. Parked-channel adoption is done for SPP listeners only.
+  `BTRFCF_SERVER`, `ro_Channel` must be 1 or 3 (else `BTERR_BADPARAM`); for 3 the caller must be
+  the claimer (unclaimed → `BTERR_NOTREADY`, claimed by another → `BTERR_INUSE`). Without the flag,
+  or with channel 1, a listener is an SPP listener as before. Parked-channel adoption is done for
+  SPP listeners only.
 - **Listener matching** — `struct IOBTReq *ser_cmd_find_listener(const bd_addr_t addr, UBYTE
   server_channel)`: a listener's channel is `ro_Channel` with `BTRFCF_SERVER`, else 1; only
   listeners of `server_channel` are considered (exact address first, then `BTRFCF_ANYADDR`, as
   before).
 - **Incoming** (`ser_spp_on_incoming`): `svc = ser_service_of_channel(channel)`.
   - SPP: unchanged (listener of channel 1, else park under the existing rules).
-  - OPP/FTP: declined if the service is not claimed or no listener of that channel matches.
-    **Never parked, never `BTEV_RFC_INCOMING`.** No trust check here (P8 applies the user's
-    policy). Accept path as for SPP (ring size from the listener), `ch->service = svc`.
+  - OPP: declined if not claimed or no listener of channel 3 matches. **Never parked, never
+    `BTEV_RFC_INCOMING`.** No trust check here (P8 applies the user's policy). Accept path as for
+    SPP (ring size from the listener), `ch->service = SER_SVC_OPP`.
 - **Outgoing** (`ser_open_impl`, connect): `ch->service = use_uuid128 ? SER_SVC_SPP :
   ser_service_of_uuid(ch->uuid16)`, so an OPP push reports the OPP profile, not SPP.
 - **Profile reports** (`ser_report` in `ser_channel.c`): `core_profile_state(ser_profile_of(
@@ -1363,8 +1356,8 @@ with `de_get_len`. Pool check: P3 reserves `sdp_record_size × sdp_records` — 
 - **`ser_opener_gone`**: first `ser_obex_opener_gone(opener)`, then the existing steps.
 - **`ser_dev_handlers[]`**: `{ BTCMD_RFCSERVICE, DHF_READY, ser_cmd_service, NULL }` (never
   held, so no abort).
-- **Stack restart:** `ser_init` starts with nothing claimed. P8 re-claims on `BTEV_STATE`
-  (§16.3 claim is idempotent).
+- **Stack restart:** `ser_init` starts unclaimed. P8 re-claims when the stack runs again (the
+  claim is idempotent).
 
 ### 16.6 Public header text (for `include/devices/boingtooth.h`)
 
@@ -1372,35 +1365,34 @@ with `de_get_len`. Pool check: P3 reserves `sdp_record_size × sdp_records` — 
 #define BTCMD_RFCSERVICE       (CMD_NONSTD + 43)  /* 52 */
 
 #define BTPROFB_OPP     7          /* OBEX Object Push                      */
-#define BTPROFB_FTP     8          /* OBEX File Transfer                    */
 #define BTPROF_OPP      (1U << BTPROFB_OPP)
-#define BTPROF_FTP      (1U << BTPROFB_FTP)
+                                   /* bit 8 reserved (OBEX File Transfer)   */
 
 #define BTRFCF_SERVER        0x0008   /* listen: ro_Channel = our server channel (BTRFC_SERVER_*) */
 
-#define BTRFC_SERVER_SPP     1        /* our RFCOMM server channels */
+#define BTRFC_SERVER_SPP     1        /* our RFCOMM server channels (2: HFP AG, 4: reserved) */
 #define BTRFC_SERVER_OPP     3
-#define BTRFC_SERVER_FTP     4
 
-/* BTCMD_RFCSERVICE: iobt_Arg1 = BTRFC_SERVER_OPP or BTRFC_SERVER_FTP,
-   iobt_Arg2 = 1 claim / 0 release. While claimed, the service's SDP record
-   is offered and incoming connections on that channel go only to the
-   claimer's listeners (RFCOPEN with BTRFCF_LISTEN | BTRFCF_SERVER). One
-   claimer per channel (BTERR_INUSE); claiming twice is not an error; the
-   claim ends when the opener closes the device or the stack stops. */
+/* BTCMD_RFCSERVICE: iobt_Arg1 = BTRFC_SERVER_OPP, iobt_Arg2 = 1 claim /
+   0 release. While claimed, the service's SDP record is offered and
+   incoming connections on that channel go only to the claimer's listeners
+   (RFCOPEN with BTRFCF_LISTEN | BTRFCF_SERVER). One claimer (BTERR_INUSE);
+   claiming twice is not an error; the claim ends when the opener closes
+   the device or the stack stops. */
 ```
 
-Argument summary line: `RFCSERVICE   iobt_Arg1=BTRFC_SERVER_OPP/FTP, iobt_Arg2=1 claim / 0 release.`
+Argument summary line: `RFCSERVICE   iobt_Arg1=BTRFC_SERVER_OPP, iobt_Arg2=1 claim / 0 release.`
 `BOINGTOOTH_API_VERSION` becomes 2; `C:BTObex` requires it, older clients are unaffected.
 
 ### 16.7 F5 test points (part of TESTPLAN test 12)
 
-1. Without a claimer: `sdptool browse` shows no OPP/FTP record; an OPP connect to channel 3 is
+1. Without a claimer: `sdptool browse` shows no OPP record; an OPP connect to channel 3 is
    declined (BlueZ: connection refused).
 2. Claim → record present, class of device has bit 20; release / `CloseDevice` → gone.
-3. Second opener claiming → `BTERR_INUSE`; same opener twice → `BT_OK`.
-4. Listener on channel 3 does not take an SPP connection, and a `btserial.device` LISTEN unit does
-   not take an OPP connection.
-5. `BTEV_PROFILE_UP/DOWN` carries `BTPROFB_OPP` / `BTPROFB_FTP` for OBEX channels, both
-   incoming and outgoing (`ro_Uuid16 = 0x1105`).
-6. `BTCMD_DISCONNECT` with `BTPROF_SPP` leaves an OBEX channel to the same device open.
+3. Second opener claiming → `BTERR_INUSE`; same opener twice → `BT_OK`; `iobt_Arg1` 4 →
+   `BTERR_BADPARAM`.
+4. A listener on channel 3 does not take an SPP connection, and a `btserial.device` LISTEN unit
+   does not take an OPP connection.
+5. `BTEV_PROFILE_UP/DOWN` carries `BTPROFB_OPP` for OPP channels, incoming and outgoing
+   (`ro_Uuid16 = 0x1105`).
+6. `BTCMD_DISCONNECT` with `BTPROF_SPP` leaves an OPP channel to the same device open.

@@ -491,19 +491,19 @@ result (STUDY §9.6), not as a test 1 failure.
 
 ---
 
-### Test 12 — File exchange (`C:BTObex`, OPP and FTP; second cycle)
+### Test 12 — File exchange (`C:BTObex`, Object Push; second cycle)
 
 [STUDY-FILES §9] [P5 §16.7 items 1–6] [P8 §17 items 1–7]
 
 **Setup:** installer with "Start file exchange at boot" (inbox `SYS:BTInbox`), or by hand
 `Run >NIL: Stack 16384 BTObex SERVE`. Peers: an Android phone, a Windows 10/11 PC, a Linux PC
-with BlueZ (`obexctl`, `obexftp` or Blueman). The phone and the Linux PC are paired; mark one of
+with BlueZ (`obexctl` or Blueman). The phone and the Linux PC are paired; mark one of
 them *trusted* in the preferences.
 
 **Steps / pass**
-1. `sdptool browse <amiga addr>` with `SERVE` running: "BoingTooth Object Push" on RFCOMM 3;
-   with `FTP=READ` also "BoingTooth File Transfer" on RFCOMM 4; after `BTObex STOP` both gone,
-   and an OPP connect is refused [P5 1, 2].
+1. `sdptool browse <amiga addr>` with `SERVE` running: "BoingTooth Object Push" on RFCOMM 3,
+   no File Transfer record; after `BTObex STOP` it is gone and an OPP connect is refused
+   [P5 1, 2].
 2. Android "Share → Bluetooth → Amiga": from the trusted phone the file lands in the inbox
    without a question, size and checksum equal; untrusted → requester; *Refuse* → the phone
    reports failure, no file; no answer for 30 s → refused.
@@ -515,23 +515,21 @@ them *trusted* in the preferences.
 5. Names and limits [P8 2, 3]: accented name, 60-character name on an FFS partition (shortened),
    same name twice (`_2`), vCard without name, name with `:`; `MAXSIZE` and a full volume →
    refused, no `.part` left.
-6. FTP from Linux (`FTP=WRITE`, trusted device): list, get, put, delete, mkdir, `cd ..` at the
-   root refused; `FTP=READ` refuses put and delete; an untrusted device is refused [P8 4].
-7. FTP client against Linux `obexd`: `BTObex LIST`, `GET`, `SEND FTP DIR=…`, `DELETE`,
-   `MAKEDIR`.
-8. 10 MB each way: checksums equal, record the rate. *Cancel* in the progress window during
+6. An FTP client from Linux (`obexctl` `connect <amiga> ftp`) is refused: no record, and a
+   forced connect to channel 3 gets *Service Unavailable* [P8 4].
+7. 10 MB each way: checksums equal, record the rate. *Cancel* in the progress window during
    receive and send; walk out of range during a transfer: no `.part` left [P8 1].
-9. A2DP playing and typing on a Bluetooth keyboard during a 10 MB receive: record any audio
+8. A2DP playing and typing on a Bluetooth keyboard during a 10 MB receive: record any audio
    dropouts or key delays.
-10. A second phone pushing during a running OPP session is declined; the first transfer goes on.
-11. Plain `BoingTooth STOP` while `SERVE` runs: the stack stops (`BoingTooth INFO`: stopped),
+9. A second phone pushing during a running OPP session is declined; the first transfer goes on.
+10. Plain `BoingTooth STOP` while `SERVE` runs: the stack stops (`BoingTooth INFO`: stopped),
     `SERVE` stays loaded; `BoingTooth START`: step 2 works again without restarting `BTObex`; the
     same after `BTCMD_POWER` off/on. With a `btserial.device` unit open, plain `STOP` still says
     "in use" [P8 5] [P7 §15.3].
-12. Separation [P5 3–6]: `btserial.device` unit 0 (LISTEN) gets an SPP connection but not an OPP
+11. Separation [P5 3–6]: `btserial.device` unit 0 (LISTEN) gets an SPP connection but not an OPP
     one, and `SERVE` never gets an SPP connection; a second `BTObex SERVE` says "already
-    running"; `BTEV_PROFILE_UP/DOWN` shows OPP/FTP; `BoingTooth INFO` shows the channel numbers.
-13. `Avail` before and after 20 transfers: no growth [P8 7].
+    running"; `BTEV_PROFILE_UP/DOWN` shows OPP; `BoingTooth INFO` shows the channel numbers.
+12. `Avail` before and after 20 transfers: no growth [P8 7].
 
 **Record:** peers and OS versions, rates both ways, Android/Windows behaviour with the requester
 pending (their own timeouts), items not runnable.

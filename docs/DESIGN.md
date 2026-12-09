@@ -18,7 +18,7 @@ Method reminder: every file is written once, final, with all features (STUDY §7
 | `boingtooth.device` | `DEVS:` | Pi hardware layer, BTstack port, BTstack (HCI, L2CAP, SDP, SM, GATT client, RFCOMM, HID host, HIDS host, A2DP source, AVRCP target, HFP AG), Amiga glue (input injection, gamepads, serial and audio channels), public device API |
 | `boingtooth.audio` | `DEVS:AHI/` | AHI driver: PCM in/out, SBC encoding and mSBC/CVSD coding using BTstack's codec files; talks to `boingtooth.device` only through the public API |
 | `btserial.device` | `DEVS:` | `serial.device`-compatible device on top of RFCOMM/SPP through the public API |
-| `C:BTObex` | `C:` | OBEX file exchange (OPP, FTP; server and client) on top of RFCOMM channels through the public API; compiles BTstack's OBEX parser/builder (second cycle, [STUDY-FILES.md](STUDY-FILES.md), [design/P8-obex.md](design/P8-obex.md)) |
+| `C:BTObex` | `C:` | OBEX file exchange (Object Push, receive and send; FTP studied but deferred) on top of RFCOMM channels through the public API; compiles BTstack's OBEX parser/builder (second cycle, [STUDY-FILES.md](STUDY-FILES.md), [design/P8-obex.md](design/P8-obex.md)) |
 | `C:BoingTooth` | `C:` | `START` (from `S:User-Startup`), `STOP`, `INFO`, `LOG`, `SNOOP` |
 | `BoingTooth` (prefs) | `SYS:Prefs/` | GadTools preferences: search, pair, forget, per-device settings, gamepad patch on/off |
 | AHI mode file | `DEVS:AudioModes/` | `boingtooth.audio` modes |
@@ -110,7 +110,7 @@ assigned by P7; semantics are fixed here:
 | Pairing UI | pairing requests arrive as events; `BTCMD_PAIRREPLY` answers | P3 |
 | Events | `BTCMD_WAITEVENT` | P7 queues; packages post with `dev_post_event` |
 | Gamepads | `BTCMD_PADREAD` (quick), `BTCMD_PADPATCH` | P4 |
-| Serial | `BTCMD_RFCOPEN`, `BTCMD_RFCCLOSE`, `BTCMD_RFCSETPARAMS` (actions, status, change wait), `BTCMD_RFCSERVICE` (claim the OPP/FTP server channel, second cycle), `CMD_READ`/`CMD_WRITE` on an RFCOMM handle | P5 |
+| Serial | `BTCMD_RFCOPEN`, `BTCMD_RFCCLOSE`, `BTCMD_RFCSETPARAMS` (actions, status, change wait), `BTCMD_RFCSERVICE` (claim the OPP server channel, second cycle), `CMD_READ`/`CMD_WRITE` on an RFCOMM handle | P5 |
 | Audio | `BTCMD_STREAMOPEN`, `BTCMD_STREAMWRITE`, `BTCMD_STREAMREAD`, `BTCMD_STREAMCTRL`, `BTCMD_STREAMCLOSE` | P6 |
 | Diagnostics | `BTCMD_LOGREAD` (quick), `BTCMD_SNOOP` | P7 (snoop through `port_snoop`) |
 
@@ -162,7 +162,7 @@ refined by the provider without changing meaning.
   `core_profile_enable()` switches a profile's SDP records on or off. Controller functions
   (`core_power`, `core_set_name`, `core_set_scan`, `core_get_info`) are called by P7's dispatch.
   RFCOMM server channels: `CORE_RFCOMM_CHANNEL_SPP` 1, `CORE_RFCOMM_CHANNEL_HFP_AG` 2,
-  `CORE_RFCOMM_CHANNEL_OPP` 3, `CORE_RFCOMM_CHANNEL_FTP` 4 (P5, second cycle). Every SDP
+  `CORE_RFCOMM_CHANNEL_OPP` 3 (P5, second cycle; 4 reserved for FTP). Every SDP
   client query starts from `sdp_client_register_query_callback`.
 - Device records (name, address, type, paired, trusted, profiles, per-device settings) and the
   auto-reconnect policy.
