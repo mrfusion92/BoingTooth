@@ -25,8 +25,16 @@ and to existing Emu68-tools components (`mailbox.resource`, `devicetree.resource
 
 Everything is in English: code, comments, documentation. The project is written to be proposed to
 Emu68-tools: use its toolchain (Bebbo m68k-amigaos-gcc, `amigadev/crosstools` CI), its CMake layout
-and its style. License: GPL-2.0-or-later. Minimum OS: AmigaOS 3.1. The decisions are in
+and its style. License of our code: MPL-2.0. Minimum OS: AmigaOS 3.1. The decisions are in
 `docs/STUDY.md` §2; do not change them without the user.
+
+## BTstack
+
+The host stack is BTstack, a git submodule in `third_party/btstack`, pinned to one commit.
+- **Never modify files under `third_party/btstack`.** Adapt in our port layer (`src/port/`).
+- BTstack's license allows only non-commercial use; the combined package inherits that. Keep
+  BTstack's license file and notices in every distribution.
+- Moving the pin is a deliberate, separate change.
 
 ## Testing
 

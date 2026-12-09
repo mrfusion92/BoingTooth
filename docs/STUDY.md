@@ -20,7 +20,7 @@ Standalone project: it does not depend on aga-storm or RGB2RTG and uses none of 
 | # | Topic | Decision |
 |---|---|---|
 | D1 | Features | All of them, written together: classic HID (keyboards, mice, gamepads), BLE HID, Bluetooth serial (RFCOMM/SPP), audio to headphones (A2DP source + SBC, AVRCP), headset microphone (HFP + SCO). Not included: Amiga as a Bluetooth speaker (A2DP sink). |
-| D2 | License | GPL-2.0-or-later |
+| D2 | License | BoingTooth's own code: **MPL-2.0** (as Emu68). It links BTstack (D15), whose license allows only non-commercial use, so the **distributed package is for non-commercial use only** (no bundling in sold kits or SD images unless BlueKitchen grants a license). Replaces the earlier GPL-2.0-or-later choice. |
 | D3 | Minimum OS | AmigaOS 3.1 (Kickstart 40) |
 | D4 | Preferences GUI | GadTools |
 | D5 | Gamepads | Both: optional `lowlevel.library` `ReadJoyPort` patch, enabled in the preferences, plus BoingTooth's own API for pads with more buttons and analog axes |
@@ -31,8 +31,9 @@ Standalone project: it does not depend on aga-storm or RGB2RTG and uses none of 
 | D10 | Testing | Only on the Pi 3A+; no PC test harness |
 | D11 | Language | Everything in English: code, comments, documentation |
 | D12 | File names | `boingtooth.device`, `boingtooth.audio` (AHI), `btserial.device`, `C:BoingTooth`, preferences `BoingTooth` |
-| D13 | Emu68-tools | The project is written to be proposed to Emu68-tools: its toolchain, CMake layout and style; the PR states AI use and the hardware it was tested on |
+| D13 | Emu68-tools | The project is written to be proposed to Emu68-tools: its toolchain, CMake layout and style; the PR states AI use and the hardware it was tested on. Acceptance of a non-commercial component (BTstack) is the maintainer's call. |
 | D14 | Simultaneous devices | Up to 7 (the Bluetooth classic limit for one master) |
+| D15 | Host stack | **BTstack** (BlueKitchen), not a stack written from scratch. Git submodule `third_party/btstack`, pinned to commit `808474196` (v1.8.3+42). BTstack files are never modified; everything Amiga-specific is in our port layer. |
 
 ## 3. Compliance with Emu68's rules
 
@@ -133,35 +134,44 @@ Files go in `DEVS:Firmware/BoingTooth/`.
 
 ## 5. Bluetooth host stack
 
-**No Bluetooth stack exists for AmigaOS 3.x.** AmigaOS 4 has no working one and Poseidon has no
-Bluetooth class. The portable stacks do not fit:
+**No Bluetooth stack exists for AmigaOS 3.x**, so one is ported. **Decision (D15): BTstack**
+(`third_party/btstack`, pinned). NimBLE (BLE only), Zephyr (Classic experimental, kernel-bound) and
+BlueZ (Linux-bound) were rejected; a stack written from scratch was the first plan and was dropped
+because BTstack already has every layer BoingTooth needs. The price is the license (D2).
 
-| Stack | Problem |
+What BTstack provides (all used, all compiled in from the start):
+
+| Need | BTstack module |
 |---|---|
-| BTstack | non-commercial license, incompatible with the GPL |
-| NimBLE | BLE only; Apache-2.0 |
-| Zephyr | Classic is experimental, depends on the Zephyr kernel; Apache-2.0 |
-| BlueZ | GPL, but tied to Linux and too big |
+| H4 transport, HCI, Broadcom bring-up and `.hcd` download | `hci_transport_h4`, `hci`, `chipset/bcm` |
+| GAP classic and LE, L2CAP, SDP client/server | `gap`, `l2cap`, `sdp_client`, `sdp_server` |
+| Pairing: SSP, legacy PIN, LE SMP | `hci` (SSP), `sm` |
+| Classic HID host, BLE HID host (HOGP), report descriptor parser | `hid_host`, `hids_host`, `btstack_hid_parser` |
+| RFCOMM, SPP | `rfcomm`, `spp_server`, `sdp_client_rfcomm` |
+| A2DP source, AVDTP, SBC encoder | `a2dp_source`, `avdtp_*`, `btstack_sbc_encoder_bluedroid` |
+| AVRCP target | `avrcp`, `avrcp_target` |
+| HFP Audio Gateway, mSBC, CVSD with packet-loss concealment | `hfp_ag`, `hfp_msbc`, `btstack_cvsd_plc`, `btstack_sbc_plc` |
+| Link-key and LE bonding storage | `btstack_tlv` (+ our file back end) |
+| HCI packet log | `hci_dump` (+ our btsnoop file back end) |
 
-**Decision:** a stack written from scratch in 68k C (Bebbo's GCC, as Emu68-tools), GPL-2.0-or-later,
-using the Bluetooth specifications as reference and BlueZ only for reading.
+Portability notes (checked in the source): multi-byte fields are read and written byte by byte
+(`little_endian_read_16` etc.), no packed structs, a single-threaded run loop — consistent with the
+big-endian 68k and with BoingTooth's single BT task. Still to audit during the port: `int` size
+assumptions, stack usage, memory pool sizes (`btstack_config.h`).
 
-Layers (all written together, see §7):
+What BoingTooth writes (the **port layer** and the Amiga side):
 
-- **Transport:** H4 (HCI packets over UART) with DMA/interrupt/polling back ends.
-- **HCI:** commands, events, ACL and SCO data, flow control (controller buffer credits).
-- **GAP:** inquiry, remote name, page/inquiry scan (devices reconnect by themselves), class of
-  device, local name, ACL connections; BLE scanning and connections.
-- **L2CAP:** basic mode, signalling, BLE fixed channels.
-- **SDP:** client (to read device records) and server (to publish our services).
-- **Security:** Secure Simple Pairing (Just Works, numeric comparison, passkey), legacy PIN, BLE SMP
-  (LE Secure Connections and legacy). P-256 ECDH is done by the chip; the host keeps link keys.
-- **HID host:** classic HIDP (PSM 0x11/0x13), HID over GATT (ATT/GATT client), report descriptor parser
-  (boot protocol plus full reports for gamepads).
-- **RFCOMM:** multiplexer and credit-based flow control, used by SPP and HFP.
-- **A2DP source:** AVDTP signalling and streaming, SBC encoder.
-- **AVRCP:** target for headphone play/pause/volume buttons.
-- **HFP:** Audio Gateway role (AT commands over RFCOMM), SCO/eSCO link, CVSD or mSBC voice data.
+- **Run loop** on Exec signals (the BT task), with timers from `timer.device`.
+- **UART driver** implementing BTstack's block UART interface (`btstack_uart_block` /
+  `hal_uart_dma` shape) on top of the Pi hardware layer: DMA, interrupts or polling.
+- **Time, TLV storage** (files in `ENVARC:BoingTooth/`), **firmware loading** through AmigaDOS,
+  **hci_dump** to a btsnoop file, `btstack_config.h`.
+- **SCO transport** for the headset microphone if SCO runs over HCI.
+- Everything AmigaOS: `boingtooth.device` and its API, input injection, `ReadJoyPort` patch,
+  `btserial.device`, `boingtooth.audio` (AHI), preferences, `C:BoingTooth`, installer.
+
+Rule: **BTstack files are never modified.** Anything that does not fit is solved in the port layer;
+if a BTstack bug blocks us, the fix is reported upstream and the submodule pin is moved.
 
 ## 6. AmigaOS integration
 
