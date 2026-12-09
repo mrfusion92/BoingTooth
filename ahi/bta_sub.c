@@ -320,6 +320,8 @@ LONG bta_GetAttr(ULONG attr, LONG arg, LONG def, struct TagItem *tags, struct AH
         return BTA_MAX_RECORD_SAMPLES;
     case AHIDB_Record:
     case AHIDB_FullDuplex:
+    case AHIDB_Realtime:            /* AHI asks the driver, default FALSE: else the mode
+                                       is offered only for the music unit */
         return TRUE;
     case AHIDB_Author:
         return (LONG)"BoingTooth";
