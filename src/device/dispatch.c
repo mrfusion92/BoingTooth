@@ -316,10 +316,17 @@ static void dispatch_one(struct IOBTReq *io)
     }
     set_state(io, IOBTS_ACTIVE);
     r = h->dh_Fn(io);
-    if (r == DEV_HELD)
-        hold(io, NULL);
-    else
+    if (r == DEV_HELD) {
+        /* A handler may complete the request before it returns DEV_HELD (A2DP:
+           BTstack can call the send handler at once). Then it is already back
+           at the client, which may have sent it again: never hold it. */
+        Forbid();
+        if ((io->iobt_Internal & IOBTI_STATE_MASK) == IOBTS_ACTIVE)
+            hold(io, NULL);
+        Permit();
+    } else {
         dev_reply(io, (BTErr)r);
+    }
 }
 
 void dispatch_port(void)
