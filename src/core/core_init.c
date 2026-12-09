@@ -567,6 +567,7 @@ BTErr core_init(void)
     l2cap_deinit();
     l2cap_init();
     sdp_init();
+    core_prof_reset();
     rfcomm_init();
     sm_init();
     gatt_client_init();

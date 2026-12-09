@@ -420,7 +420,8 @@ const struct CoreProfile *core_profile_for_job(const struct CoreJob *j);
 
 /* ---- core_prof.c ------------------------------------------------------------------------------ */
 
-void  core_prof_update_cod(void);                 /* gap_set_class_of_device(0x000104 | enabled cod_service bits) */
+void  core_prof_reset(void);                      /* every start, after sdp_init(): empty registry */
+void  core_prof_update_cod(void);                /* gap_set_class_of_device(0x000104 | enabled cod_service bits) */
 const struct CoreProfile *core_prof_by_mask(ULONG bit);
 const struct CoreProfile *core_prof_by_name(const char *token);         /* device-file parser */
 ULONG core_prof_match_uuid16(UWORD uuid);         /* mask of profiles listing the UUID in remote_uuids */

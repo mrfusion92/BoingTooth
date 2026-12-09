@@ -40,6 +40,17 @@ static struct CoreProfSdp prof_sdp[CORE_MAX_PROFILES];
 
 #define POOL_BYTES  ((UBYTE *)sdp_pool_words)
 
+/* Called at every start, after sdp_init(): the SDP server starts empty, so the
+   packages register their profiles again (else SPP/A2DP fail with INUSE after
+   STOP/START and the old records are no longer in BTstack). */
+void core_prof_reset(void)
+{
+    memset((void *)core_profiles, 0, sizeof(core_profiles));
+    memset(core_profile_enabled, 0, sizeof(core_profile_enabled));
+    memset(prof_sdp, 0, sizeof(prof_sdp));
+    sdp_pool_used = 0;
+}
+
 /* ---- lookups ------------------------------------------------------------- */
 
 static int prof_index(const struct CoreProfile *p)
