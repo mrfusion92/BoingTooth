@@ -22,7 +22,7 @@
 #include "port_internal.h"
 
 #define HOUSE_MS            100
-#define SILENCE_MS          2500    /* no HCI event after open: start the hunt (two HCI_Resets) */
+#define SILENCE_MS          1000    /* no HCI event after open: start the hunt */
 #define HUNT_STEP_MS        600
 #define INIT_TIMEOUT_MS     20000
 #define CMD_WORKING_MS      2000
@@ -95,8 +95,6 @@ static void sup_event_handler(uint8_t type, uint16_t channel, uint8_t *p, uint16
         return;
     now = port_time_ms();
 
-    /* Any event, a hardware error too, says the controller talks at this rate:
-       no baud hunt then. */
     if (hci_event_packet_get_type(p) < BTSTACK_EVENT_FIRST)
         got_event = TRUE;
 

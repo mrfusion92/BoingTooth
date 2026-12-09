@@ -72,12 +72,6 @@
 
 #define HCI_ACL_PAYLOAD_SIZE                    1021    /* BCM43xx ACL buffer; >= 258 for chipset_bcm, >= 69 for SM */
 
-/* HCI_Reset is resent after this long without Command Complete (BTstack: 200).
-   A BCM4345C0 restarted behind our back (3A+: WiFiPi.device pulses BT_WL_ON)
-   answers resets that come every 200 ms with Hardware Error 0x00 only; one
-   reset with a 1 s wait brings it up. */
-#define HCI_RESET_RESEND_TIMEOUT_MS             1000
-
 /* ---- Static memory pools: 7 simultaneous devices ---------------------- */
 
 #define MAX_NR_HCI_CONNECTIONS                  10      /* 7 ACL + 1 SCO + 2 transient */

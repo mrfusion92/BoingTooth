@@ -410,11 +410,7 @@ static void recover(BTErr err, const char *what, UBYTE code)
 void core_on_hw_error(uint8_t code)
 {
     if (core_state.power == CORE_PWR_STARTING) {
-        /* During bring-up it is noise from a controller that was reset or got
-           bytes at the wrong rate (recovery parks it at 115200 first). BTstack
-           resends HCI_Reset, which resynchronises it; a controller that really
-           does not work ends in the port's command or init timeout. */
-        CORE_LOG(BTLOG_WARN, "hardware error 0x%02x during start: ignored", (unsigned)code);
+        startup_failed(BTERR_HWFAIL);
         return;
     }
     recover(BTERR_HWFAIL, "hardware error", code);
