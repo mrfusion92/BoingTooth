@@ -58,6 +58,11 @@ static struct InputEvent  inp_sync_ev;
 static struct InpReq      inp_pool[INP_POOL];
 static UWORD              inp_free;      /* idle pool entries                       */
 static UWORD              inp_quals;     /* BT-generated qualifier bits             */
+/* Bits a Bluetooth device has set at least once. PeekQualifier() reports them
+   too once input.device has seen our own events, so a stale bit (the left button
+   of the previous click) came back in every later event: these bits come from
+   inp_quals only, never from PeekQualifier(). */
+static UWORD              inp_quals_owned;
 static ULONG              inp_sigmask;
 static BOOL               inp_up;
 
@@ -93,7 +98,7 @@ static void inp_fill(struct InputEvent *ev, UBYTE ie_class, UWORD code,
     ev->ie_Class     = ie_class;
     ev->ie_SubClass  = 0;
     ev->ie_Code      = code;
-    ev->ie_Qualifier = (UWORD)(qual | (inp_peek_qualifier() & INP_NATIVE_QUALS));
+    ev->ie_Qualifier = (UWORD)(qual | (inp_peek_qualifier() & INP_NATIVE_QUALS & ~inp_quals_owned));
     ev->ie_X         = x;
     ev->ie_Y         = y;
     inp_get_systime(&ev->ie_TimeStamp);
@@ -153,10 +158,12 @@ UWORD inp_qualifiers(void)
 
 void inp_qual_set(UWORD bits, BOOL on)
 {
-    if (on)
+    if (on) {
         inp_quals |= bits;
-    else
+        inp_quals_owned |= bits;
+    } else {
         inp_quals &= (UWORD)~bits;
+    }
 }
 
 UWORD inp_pool_free(void)
@@ -190,6 +197,7 @@ BTErr inp_init(void)
 
     memset(inp_pool, 0, sizeof inp_pool);
     inp_quals = 0;
+    inp_quals_owned = 0;
     inp_free  = 0;
     inp_up    = FALSE;
 
