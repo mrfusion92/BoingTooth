@@ -1,2 +1,12 @@
 *.patch -text
 *.hcd binary
+# text files that ship in the Amiga package: LF on every checkout (AmigaOS reads LF only)
+install/Install-BoingTooth text eol=lf
+install/*.readme text eol=lf
+install/*.config text eol=lf
+install/licenses/* text eol=lf
+README.md text eol=lf
+LICENSE text eol=lf
+firmware/README.md text eol=lf
+firmware/LICENSE.cypress text eol=lf
+*.info binary

@@ -14,3 +14,6 @@ CMakeFiles/
 .DS_Store
 Thumbs.db
 
+
+# test packages built locally
+dist/
