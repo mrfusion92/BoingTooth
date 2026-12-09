@@ -34,6 +34,8 @@
 #define FLUSH_PERIOD_MS     1000
 #define STACK_PERIOD_MS     10000
 #define MAX_HUNT            10
+#define KEEPALIVE_IDLE_MS   3000    /* WORKING, nothing received: ask the controller */
+#define KEEPALIVE_CHECK_MS  1000
 
 static btstack_packet_callback_registration_t hci_cb;
 static btstack_timer_source_t house, fault_tmr, restart_tmr;
@@ -48,6 +50,12 @@ static BOOL   reopening, park_want, park_allowed, fallback_restart, resynced_onc
 static ULONG  hunt_list[MAX_HUNT];
 static UBYTE  hunt_count, hunt_index;
 static ULONG  hunt_t;
+/* Keepalive: a controller that loses power without us (3A+: WiFiPi.device
+   pulses BT_WL_ON, the one line of both radios) comes back in ROM at 115200
+   and says nothing. A command now and then turns that into a command timeout,
+   and the timeout into a recovery. */
+static ULONG  ka_rx, ka_t, ka_check_t;
+static BOOL   ka_pending;
 
 static void sup_house(btstack_timer_source_t *t);
 static void sup_fault_fire(btstack_timer_source_t *t);
@@ -87,7 +95,10 @@ static void sup_event_handler(uint8_t type, uint16_t channel, uint8_t *p, uint16
         return;
     now = port_time_ms();
 
-    if (hci_event_packet_get_type(p) < BTSTACK_EVENT_FIRST)
+    /* A hardware error right after open is noise from a controller that was
+       reset or got bytes at the wrong rate: it does not stop the baud hunt. */
+    if (hci_event_packet_get_type(p) < BTSTACK_EVENT_FIRST &&
+        hci_event_packet_get_type(p) != HCI_EVENT_HARDWARE_ERROR)
         got_event = TRUE;
 
     switch (hci_event_packet_get_type(p)) {
@@ -104,7 +115,9 @@ static void sup_event_handler(uint8_t type, uint16_t channel, uint8_t *p, uint16
                 hunting = FALSE;
             }
         } else if (op == HCI_OPCODE_HCI_READ_LOCAL_VERSION_INFORMATION && size >= 14) {
-            if (!fw_version_read && port_info.state <= PORT_STATE_STARTING) {
+            if (ka_pending) {
+                ka_pending = FALSE;             /* keepalive answer */
+            } else if (!fw_version_read && port_info.state <= PORT_STATE_STARTING) {
                 port_chipset_local_version(p);
             } else if (p[5] == 0) {
                 port_info.fw_hci_revision = little_endian_read_16(p, 7);
@@ -138,6 +151,8 @@ static void sup_event_handler(uint8_t type, uint16_t channel, uint8_t *p, uint16
             park_want = (port_info.power_shared && park_allowed) ? TRUE : FALSE;
             port_uart_set_park(park_want);
             version_pending = TRUE;
+            ka_pending = FALSE;
+            ka_t = ka_check_t = now;
             fault_latch = FALSE;
             hunting = FALSE;
             BT_LOG(BTLOG_INFO, BTMOD_PORT, "controller working after %lu ms", (unsigned long)port_info.bringup_ms);
@@ -324,6 +339,23 @@ static void sup_house(btstack_timer_source_t *t)
         }
     }
 
+    if (st == PORT_STATE_WORKING && hs == HCI_STATE_WORKING && !hunting && !version_pending &&
+        btstack_time_delta(now, ka_check_t) >= (int32_t)KEEPALIVE_CHECK_MS) {
+        struct HWInfo hi;
+
+        ka_check_t = now;
+        hw_get_info(&hi);
+        if (hi.stats.rx_bytes != ka_rx) {
+            ka_rx = hi.stats.rx_bytes;
+            ka_t = now;
+        } else if (!ka_pending && btstack_time_delta(now, ka_t) >= (int32_t)KEEPALIVE_IDLE_MS &&
+                   hci_can_send_command_packet_now()) {
+            ka_pending = TRUE;
+            ka_t = now;
+            hci_send_cmd(&hci_read_local_version_information);
+        }
+    }
+
     if (version_pending && hs == HCI_STATE_WORKING && hci_can_send_command_packet_now()) {
         version_pending = FALSE;
         fw_version_read = TRUE;
@@ -377,6 +409,7 @@ void port_sup_transport_opened(void)
     hunt_index = 0;
     version_pending = FALSE;
     fw_version_read = FALSE;
+    ka_pending = FALSE;
     resynced_once = FALSE;
     fault_latch = FALSE;
     park_want = FALSE;
