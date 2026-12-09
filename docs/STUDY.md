@@ -27,12 +27,15 @@ Standalone project: it does not depend on aga-storm or RGB2RTG and uses none of 
 | D6 | Gamepad type under ReadJoyPort | CD32 pad (7 buttons + directions) |
 | D7 | Chip firmware | Shipped in the package — **only after** the Cypress/Infineon EULA has been read and allows it (release blocker, see §9) |
 | D8 | Startup | A command line added to `S:User-Startup` by the installer |
-| D9 | Ctrl + left GUI + right GUI | Reboots the Amiga (`ColdReboot()`), like Ctrl-Amiga-Amiga |
+| D9 | Reboot key combination | **Ctrl + Alt + Del** on a Bluetooth keyboard reboots the Amiga (`ColdReboot()`), like Ctrl-Amiga-Amiga. (Replaces the earlier Ctrl + left GUI + right GUI.) |
 | D10 | Testing | Only on the Pi 3A+; no PC test harness |
 | D11 | Language | Everything in English: code, comments, documentation |
 | D12 | File names | `boingtooth.device`, `boingtooth.audio` (AHI), `btserial.device`, `C:BoingTooth`, preferences `BoingTooth` |
 | D13 | Emu68-tools | The project is written to be proposed to Emu68-tools: its toolchain, CMake layout and style; the PR states AI use and the hardware it was tested on. Acceptance of a non-commercial component (BTstack) is the maintainer's call. |
 | D14 | Simultaneous devices | Up to 7 (the Bluetooth classic limit for one master) |
+| D16 | UART interrupts | Interrupts on **both** Pi 3 and Pi 4: the driver detects the SoC and uses the matching controller — the BCM2835-family legacy ARM interrupt controller on Pi 3 / Zero 2 W (BCM2837), the GIC-400 through `gic400.library` on Pi 4 / CM4 (BCM2711). Polling stays as the fallback if the interrupt path fails its self-test. |
+| D17 | BTstack fixes | Bugs in the pinned BTstack that block BoingTooth are fixed with `.patch` files in `patches/btstack/`, applied by the build to **copies** of the affected files in the build tree; the submodule itself is never changed. First patch: the big-endian `offset` bug in `src/classic/avdtp_acceptor.c`. |
+| D18 | AHI SDK | The AHI driver is built against the AHI SDK headers installed by Bebbo's toolchain (to be confirmed); CI installs them the same way. |
 | D15 | Host stack | **BTstack** (BlueKitchen), not a stack written from scratch. Git submodule `third_party/btstack`, pinned to commit `808474196` (v1.8.3+42). BTstack files are never modified; everything Amiga-specific is in our port layer. |
 
 ## 3. Compliance with Emu68's rules
@@ -113,8 +116,9 @@ Files go in `DEVS:Firmware/BoingTooth/`.
 
 - **Pi 4 / CM4:** `gic400.library` hooks a GIC interrupt to an Exec server (`AddIntServerEx`, as
   `VideoCore.card` does for VBlank). The UART0 IRQ number comes from the device tree.
-- **Pi 3 / Zero 2 W:** no interrupt path to the 68k. The driver polls, as `brcm-sdhc.device` and
-  `WiFiPi.device` already do.
+- **Pi 3 / Zero 2 W:** the BCM2837 legacy ARM interrupt controller (the path upstream
+  `VideoCore.card` uses on Pi 3) delivers the UART interrupt (D16). Polling, as `brcm-sdhc.device`
+  and `WiFiPi.device` do, is the fallback if that path fails its self-test.
 - With hardware RTS/CTS, polling loses no data: if we don't read, the chip stops. The PL011 FIFO is
   32 bytes; a task reading every 1–2 ms is plenty for HID.
 - **DMA:** every model has the SoC DMA controller (the 3A+'s BCM2837 has the BCM2835's):
@@ -179,7 +183,7 @@ if a BTstack bug blocks us, the fix is reported upstream and the submodule pin i
 - **Keyboard and mouse:** `IECLASS_RAWKEY` / `IECLASS_RAWMOUSE` events sent to `input.device` with
   `IND_WRITEEVENT`, from a task (never from an interrupt). A hand-written table maps HID usages to
   Amiga raw keys. Mouse wheel and extra buttons follow the NewMouse convention.
-  Ctrl + left GUI + right GUI calls `ColdReboot()` (D9).
+  Ctrl + Alt + Del calls `ColdReboot()` (D9).
 - **Gamepads:** optional patch of `lowlevel.library` `ReadJoyPort` presenting a CD32 pad (D5, D6); it
   must not break the native joystick ports. Plus BoingTooth's own API for all buttons and axes.
 - **Serial:** `btserial.device`, compatible with `serial.device`, on top of RFCOMM/SPP.
@@ -238,7 +242,7 @@ F5 tests (checks, not development steps; ordered by dependency):
 2. Firmware load and correct version.
 3. DMA on the UART: works, or the driver falls back to interrupts/polling.
 4. Device search.
-5. Classic keyboard and mouse, pairing, reconnection after reboot, Ctrl-GUI-GUI reboot.
+5. Classic keyboard and mouse, pairing, reconnection after reboot, Ctrl-Alt-Del reboot.
 6. Gamepads through `ReadJoyPort` and through the BoingTooth API.
 7. BLE devices.
 8. Bluetooth serial.
@@ -260,8 +264,9 @@ Design rules so the code is not tied to the 3A+:
    from the device tree. Fallback values live in one per-model table in one file.
 2. **The chip identifies itself:** `HCI_Read_Local_Version` after reset picks the `.hcd`. The chip is
    never inferred from the Pi model.
-3. **Polling is the baseline:** the 3A+ (BCM2837) has no GIC, so everything must work without
-   interrupts. Pi 4 interrupts are optional, used only when `gic400.library` is present.
+3. **Interrupt method by SoC (D16):** BCM2837 (Pi 3, Zero 2 W) → legacy ARM interrupt controller;
+   BCM2711 (Pi 4, CM4) → GIC-400 via `gic400.library`. Polling is always available as the fallback,
+   so everything must also work without interrupts.
 4. **Pi 3 / Pi 4 differences in one place:** GPIO pulls (`GPPUD` vs `GPIO_PUP_PDN_CNTRL_REGn`), UART
    clock and DMA addressing, behind a small set of functions.
 5. **Diagnostics:** `BoingTooth INFO` gives testers on other models what a useful report needs.
@@ -275,8 +280,8 @@ Design rules so the code is not tied to the 3A+:
 
 Untested models are listed as "untested" in the README until someone confirms them.
 
-For audio the 3A+ is the worst case: no interrupts, so the DMA path is probably required. If it works
-there, it works everywhere.
+For audio the 3A+ is the hardest case (slowest board; its interrupt path is the less-trodden
+legacy controller), so DMA is the preferred path there. If it works there, it works everywhere.
 
 ## 9. To check on the hardware (F5 tests; the code already handles every case)
 

@@ -10,7 +10,7 @@
 - Interfaces (headers in `include/`) are written first and complete; implementation files follow
   in dependency order.
 - Hardware unknowns are handled in code from the start (read the device tree, try DMA and fall
-  back to polling, use interrupts only when `gic400.library` is present). Tests decide which
+  back to polling, pick the interrupt controller by SoC: legacy on Pi 3, GIC on Pi 4). Tests decide which
   branch runs; they must not require rewriting a file.
 
 ## Emu68 rules
@@ -32,6 +32,8 @@ and its style. License of our code: MPL-2.0. Minimum OS: AmigaOS 3.1. The decisi
 
 The host stack is BTstack, a git submodule in `third_party/btstack`, pinned to one commit.
 - **Never modify files under `third_party/btstack`.** Adapt in our port layer (`src/port/`).
+  A BTstack bug that blocks us is fixed with a `.patch` in `patches/btstack/`, which the build
+  applies to a copy of the file in the build tree (STUDY D17).
 - BTstack's license allows only non-commercial use; the combined package inherits that. Keep
   BTstack's license file and notices in every distribution.
 - Moving the pin is a deliberate, separate change.

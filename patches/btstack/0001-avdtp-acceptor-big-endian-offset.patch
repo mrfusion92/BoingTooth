@@ -1,0 +1,27 @@
+Subject: [PATCH] avdtp_acceptor: keep offset a uint16_t (big-endian fix)
+
+avdtp_acceptor_stream_config_subsm() takes "int offset" and passes
+(uint16_t *)&offset to avdtp_acceptor_get_streamendpoint_from_packet().
+On big-endian CPUs that pointer addresses the high half of the int, so
+AVDTP commands received as acceptor (GET_CAPABILITIES, SET_CONFIGURATION,
+OPEN, START, SUSPEND, CLOSE, ABORT, DELAYREPORT) use a wrong offset.
+The parameter stays int (header unchanged); it is copied into a uint16_t.
+
+Base: BTstack 80847419689c627717684551d3dde0e8c47299cf
+---
+diff --git a/src/classic/avdtp_acceptor.c b/src/classic/avdtp_acceptor.c
+index 4b7c479..d532e52 100644
+--- a/src/classic/avdtp_acceptor.c
++++ b/src/classic/avdtp_acceptor.c
+@@ -232,7 +232,10 @@ static avdtp_stream_endpoint_t * avdtp_acceptor_get_streamendpoint_from_packet(a
+     return stream_endpoint;
+ }
+ 
+-void avdtp_acceptor_stream_config_subsm(avdtp_connection_t *connection, uint8_t *packet, uint16_t size, int offset) {
++void avdtp_acceptor_stream_config_subsm(avdtp_connection_t *connection, uint8_t *packet, uint16_t size, int offset_in) {
++    // BoingTooth: offset is passed by address as uint16_t * below; keep it a uint16_t so this
++    // also works on big-endian CPUs (68k), where (uint16_t *)&int_var points at the high half.
++    uint16_t offset = (uint16_t) offset_in;
+     avdtp_stream_endpoint_t * stream_endpoint = NULL;
+     connection->acceptor_transaction_label = connection->acceptor_signaling_packet.transaction_label;
+     if (!avdtp_acceptor_validate_msg_length(connection->acceptor_signaling_packet.signal_identifier, offset, size)) {
