@@ -1240,23 +1240,40 @@ void core_pair_on_event(const uint8_t *pkt, uint16_t size)
                 link_key_type_t type;
                 bd_addr_t k;
 
+                /* Simple Pairing Complete comes before Link Key Notification: without a
+                 * key yet, wait for the notification or the end of the dedicated bonding. */
                 memcpy(k, a, 6);
                 if (gap_get_link_key_for_bd_addr(k, key, &type))
                     bonded_ok();
-                else
-                    finish(BTERR_AUTHFAIL);
             } else {
                 finish(core_err_from_hci(status));
             }
+        }
+        break;
+    case HCI_EVENT_LINK_KEY_NOTIFICATION:
+        /* same layout as the link key request; hci.c stored the key before passing it on */
+        hci_event_link_key_request_get_bd_addr(pkt, a);
+        if (same_addr(a) && core_pairing.transport == CORE_TRANSPORT_CLASSIC) {
+            link_key_t key;
+            link_key_type_t type;
+
+            if (gap_get_link_key_for_bd_addr(a, key, &type))
+                bonded_ok();
         }
         break;
     case GAP_EVENT_DEDICATED_BONDING_COMPLETED:
         gap_event_dedicated_bonding_completed_get_address(pkt, a);
         if (same_addr(a) && core_pairing.state != PS_PROFILES) {
             UBYTE status = gap_event_dedicated_bonding_completed_get_status(pkt);
+            link_key_t key;
+            link_key_type_t type;
 
             if (status != 0)
                 finish(core_err_from_hci(status));
+            else if (gap_get_link_key_for_bd_addr(a, key, &type))
+                bonded_ok();
+            else
+                finish(BTERR_AUTHFAIL);
         }
         break;
     case HCI_EVENT_DISCONNECTION_COMPLETE:

@@ -10,6 +10,7 @@
 #include "btstack_tlv.h"
 #include "l2cap.h"
 #include "classic/sdp_server.h"
+#include "classic/sdp_client.h"
 #include "classic/rfcomm.h"
 #include "classic/btstack_link_key_db_tlv.h"
 #include "ble/sm.h"
@@ -556,6 +557,14 @@ BTErr core_init(void)
     /* shared layers: the LE device DB must be configured before sm_init(), and L2CAP before both */
     le_device_db_tlv_configure(tlv, tlv_ctx);
     hci_set_link_key_db(btstack_link_key_db_tlv_get_instance(tlv, tlv_ctx));
+    /* The device stays loaded across STOP/START, and the *_init functions do not clear the
+       services registered by the previous run (PSM / RFCOMM channel "already registered"). */
+    att_server_deinit();
+    sm_deinit();
+    sdp_client_deinit();
+    rfcomm_deinit();
+    sdp_deinit();
+    l2cap_deinit();
     l2cap_init();
     sdp_init();
     rfcomm_init();

@@ -260,8 +260,12 @@ static void pcs_decide_addr(void)
         hci_set_bd_addr(cand_addr);
         addr_applied = TRUE;
         port_info.addr_source = addr_kind;
-    } else if (!addr_applied) {
-        port_info.addr_source = PORT_ADDR_CHIP;
+    } else {
+        /* The firmware download resets the chip to its default address (43:45:C0:00:1F:AC
+           on BCM4345C0): write the valid address it had before back after the download. */
+        hci_set_bd_addr(port_info.chip_bd_addr);
+        addr_applied = TRUE;
+        port_info.addr_source = memcmp(port_info.chip_bd_addr, cand_addr, 6) == 0 ? addr_kind : PORT_ADDR_CHIP;
     }
 }
 
