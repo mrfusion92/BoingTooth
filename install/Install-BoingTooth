@@ -100,6 +100,15 @@
 )
 (makedir "ENVARC:BoingTooth")
 (makedir "ENV:BoingTooth")
+; the commented sample of the serial units; an existing (edited) file is kept
+(if (not (exists "ENVARC:BoingTooth/btserial.config"))
+    (copyfiles
+        (prompt "Installing the sample serial unit table")
+        (help @copyfiles-help)
+        (source "Docs/btserial.config")
+        (dest "ENVARC:BoingTooth")
+    )
+)
 (complete 65)
 
 ; ---- chip firmware (unmodified, Cypress EULA) ---------------------------

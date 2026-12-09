@@ -95,13 +95,13 @@ Copy RAM:info.txt RAM:bt#?.log RAM:BoingTooth.btsnoop TO <drawer on disk>
 ```
 
 The snoop can also be switched during a test: `BoingTooth SNOOP ON [FILE=path]` /
-`BoingTooth SNOOP OFF`. Add `BTLOG=3` to START to copy BTstack's own error and info messages
+`BoingTooth SNOOP OFF`, or turned on for one start with `BoingTooth START SNOOP [FILE=path]`. Add `BTLOG=3` to START to copy BTstack's own error and info messages
 into the log.
 
 ### 1.5 START options and how they apply
 
-`BoingTooth START [WAIT] [TIMEOUT=n] [QUIET] [BAUD=n] [FIRMWARE=file] [BTLOG=mask] [RESET]
-[NOPARK] [NODMA] [NOIRQ] [NOFLOW]` — return codes 0 ok, 5 warning (not ready after TIMEOUT,
+`BoingTooth START [WAIT] [TIMEOUT=n] [QUIET] [BAUD=n] [FIRMWARE=file] [SNOOP [FILE=path]]
+[BTLOG=mask] [RESET] [NOPARK] [NODMA] [NOIRQ] [NOFLOW]` — return codes 0 ok, 5 warning (not ready after TIMEOUT,
 default 15 s), 10 error, 20 device cannot be opened.
 
 - Options are written to `ENV:BoingTooth/StartOptions` and used **once**, by the next start. If the
@@ -111,6 +111,9 @@ default 15 s), 10 error, 20 device cannot be opened.
   both = polling. `NOFLOW` = no RTS/CTS. `BAUD=n` caps the UART rate. `FIRMWARE=file` forces a
   `.hcd`. `RESET` forces a chip recovery right after start; `NOPARK` keeps the chip from being
   parked at 115200 at stop.
+- `BoingTooth RESET [NOPARK]` does the same on the running stack, at once: a chip recovery
+  (`NOPARK`: without parking the UART at 115200 first, so the next bring-up has to hunt the baud
+  rate). It prints "Chip recovery started" or "cannot reset: …".
 - Persistent equivalents in `Settings...`: "Transport" (Automatic/Polling/Interrupts/DMA) and
   "UART speed" (Automatic/115200/921600/2000000/3000000); keys `TRANSPORT=` and `BAUD=` in
   `BoingTooth.prefs`. Settings marked `*` apply at the next start.
@@ -156,6 +159,8 @@ working"; log line `controller BCM4345C0: manufacturer 0x000f, … LMP … sub 0
 - `UART bus … cpu … (…), FIFO …` — expected bus 0x7E201000 → cpu 0xF2201000, FIFO 16.
 - `power: kind … pin … (…), second line …; LPO …; flow wired …` and INFO "Power expander pin N
   (device tree), shared with Wi-Fi, was on" [P1 T3] (STUDY §9.1, §9.5).
+- `power: expander pins 0..7 before power-on: …` and `… after power-on: …` — which 3A+ line
+  (0 or 1) changes [P1 T3].
 - `interrupt: kind … number …; DMA mask 0x… ` — expected mask 0x7f35, irq 0x59 [P1 T1].
 - LPO lines: `LPO: GP2CTL … GP2DIV … GPIO43 fsel …` (DEBUG) and `LPO: programmed …` or
   `LPO: GPCLK2 never became busy …` or `LPO: running at … Hz` [P1 T2] (STUDY §9.2).
@@ -192,10 +197,11 @@ and stable.
 2. BD_ADDR: INFO "Address … (source)". Reboot, start again, compare. Boot the same Pi once in
    Raspberry Pi OS and note the address shown by `bluetoothctl show` (or `hciconfig`) [P1 T13].
 3. Missing firmware: `BoingTooth STOP`, `Rename DEVS:Firmware/BoingTooth DEVS:Firmware/BoingTooth.off`,
-   `BoingTooth START WAIT TIMEOUT=30`, `BoingTooth INFO`; then `BoingTooth STOP`, rename back,
+   `BoingTooth START WAIT TIMEOUT=30` (note the return code: `Echo $RC`), `BoingTooth INFO`; then `BoingTooth STOP`, rename back,
    `BoingTooth START WAIT` (no reboot) [P2-T5, T7.4].
 4. Forced file: `BoingTooth STOP`, `BoingTooth START WAIT FIRMWARE=DEVS:Firmware/BoingTooth/BCM4345C0.hcd`.
-5. Idle stability: leave it running 10 minutes, then INFO [P1 T8, substitute — see appendix A].
+5. Idle stability: leave it running 10 minutes, then INFO [P1 T8, substitute — see appendix A];
+   INFO "Timing run loop timer late, worst N ms" [P2-T8].
 
 **Pass**
 - `firmware DEVS:Firmware/BoingTooth/BCM4345C0.hcd: N bytes, M commands`, `firmware downloaded in
@@ -205,14 +211,14 @@ and stable.
   controller` [P2-T3].
 - BD_ADDR not flagged `… looks like a default address`; same after reboot; source printed
   [P2-T6].
-- Missing firmware: WARN `no firmware BCM4345C0.hcd in DEVS:Firmware/BoingTooth: running the ROM
-  firmware`, controller still working, INFO "Firmware none loaded"; after renaming back it
-  downloads again without reboot.
-- After 10 min: INFO "Traffic … 0 errors, 0 chip resets".
+- Missing firmware: ERROR `no firmware BCM4345C0.hcd in DEVS:Firmware/BoingTooth`, START WAIT
+  returns 10, INFO shows the controller in error ("Bluetooth chip firmware file missing"); after
+  renaming back, STOP + START WAIT downloads it again without reboot [T7.4].
+- After 10 min: INFO "Traffic … 0 errors, 0 chip resets"; Timing worst well under 100 ms.
 
 **Record:** file, size, commands, download ms; ROM vs patched HCI rev / LMP sub; main baud; ROM
 BD_ADDR (`controller BD_ADDR …`), address in use, INFO source (chip/MAC/serial), Raspberry Pi OS
-address; whether START failed or continued without firmware.
+address; return code of START without firmware; Timing worst ms.
 
 **On failure**
 - `UART baud change refused` or bring-up fails after the change → `BoingTooth STOP`,
@@ -371,8 +377,8 @@ triggers work.
 
 [P5 §15 items 1–18] [T3.17]
 
-**Setup:** copy the sample `btserial.config` (documents drawer) to
-`ENVARC:BoingTooth/btserial.config` and `ENV:BoingTooth/btserial.config` and edit units (keys
+**Setup:** the installer puts the sample `btserial.config` in `ENVARC:BoingTooth/` (only if none
+is there yet); copy it to `ENV:BoingTooth/btserial.config` (or reboot) and edit units (keys
 `UNIT ADDRESS PAIRED LISTEN CHANNEL UUID TIMEOUT RECONNECT RXBUF LINKBUF CD`). Unit 0 listens by
 default. Amiga side: a terminal program on `btserial.device`; PC: BlueZ tools.
 
@@ -463,9 +469,10 @@ T3.21] [T7.7, T7.17, T7.18]
 3. Prefs "Bluetooth on" off/on 10 times [T3.21].
 4. 20 times `BoingTooth STOP` / `BoingTooth START WAIT`, `Avail` before and after [P1 T14, T7.7,
    P2-T10]: log `chip parked at 115200` at stop, firmware downloaded again at start.
-5. Recovery: `BoingTooth STOP`, `BoingTooth START WAIT RESET` → recovery, back to working,
-   devices reconnect [P2-T13]. Hunt: `BoingTooth STOP`, `BoingTooth START WAIT NOPARK`, then
-   `BoingTooth STOP`, `BoingTooth START WAIT RESET` → `baud hunt: trying …` /
+5. Recovery: `BoingTooth RESET` on the running stack → recovery, back to working, devices
+   reconnect [P2-T13]; also `BoingTooth STOP`, `BoingTooth START WAIT RESET`. Hunt:
+   `BoingTooth RESET NOPARK` (or `BoingTooth STOP`, `BoingTooth START WAIT NOPARK`, then
+   `BoingTooth STOP`, `BoingTooth START WAIT RESET`) → `baud hunt: trying …` /
    `baud hunt: controller answers at … baud` [P2-T11].
 6. Start the network stack so that `WiFiPi.device` initialises **after** BoingTooth [P1 T12,
    P2-T15]; then repeat step 1 with Wi-Fi traffic [X2, A11].
@@ -527,16 +534,10 @@ Fill one row per run; add rows for sub-runs (e.g. 3a–3d, per device).
 
 | Design item | What the code has | Use in this plan |
 |---|---|---|
-| `C:BoingTooth RESET` as a command [P2-T11, P2-T13] | `RESET` is only a START option, applied at the next start | `STOP` then `START WAIT RESET` (`NOPARK` likewise) |
 | START switch `NOLEGACYIRQ` / `LEGACYIRQ` (P1 §20.7, old INTEGRATION option b) | Not present (D16); `NOIRQ` turns off both interrupt paths | `NOIRQ` |
-| `START SNOOP` (in the usage text and readme) | `SNOOP` is also an action switch: `START SNOOP` counts two actions and prints the usage (bug) ; no `SNOOP=path` START form | `SNOOP=1` in `BoingTooth.prefs` / "HCI log at startup", or `BoingTooth SNOOP ON [FILE=…]` |
 | "INFO prints every HWInfo / PortInfo field" (P1 §20.7, P2 R7.8) | INFO shows a summary; preflight max, firmware commands/time, SCO route status are only in the log; self-test results only as warnings and the chosen TX/RX mode; rx overrun/framing only as one error count; `tx_timeouts` only as `TX stalled` lines | read the log lines named in each test |
-| Expander GET_GPIO_STATE of pins 0..7 logged [P1 T3] | Not logged; both 3A+ lines are raised, which one matters is not shown | record INFO Power pin; question stays partly open |
-| `timer_late_max_ms` [P2-T8] | Measured internally, not shown by INFO or the log | not measurable: write "not measured" |
 | 1000 × `Read_Local_Version` [P1 T8] | No tool | 10-min idle + error counters (test 2 step 5) |
-| Audio values in INFO [A2, P6 R7.4] | Not in INFO; in the log (`A2DP stream: …`, `client: load …`) | log lines |
+| Audio values in INFO [A2, P6 R7.4] | INFO "Audio" line: A2DP/HFP state, codec, bitpool max, rate, underruns, drops; SCO and congestion values only in the log (`A2DP stream: …`, `client: load …`) | INFO plus log lines |
 | Reboot keys Ctrl + LGUI + RGUI [5e, P1 T11] | Code uses Ctrl + Alt + Del (STUDY §7 test 5) | Ctrl + Alt + Del |
-| START fails with 10 when the firmware drawer is missing [T7.4] | Continues on the ROM firmware with a warning [P2-T5] | pass criterion of test 2 step 3 |
 | `CFG_KEYREPEAT` [5c]; `AudioQuality` / `HFPWideband` files (P6 R7.5) | Keys `KEYREPEAT=`, `AUDIOQUALITY=`, `WIDEBAND=` in `BoingTooth.prefs`; the last two also in `Settings...` | as stated in tests 5, 9, 10 |
 | `PADREAD` check [6a], stream ops such as `FORCECVSD` | Device commands only; no CLI tool in the package | needs an API test program, else "blocked" |
-| Installer puts `btserial.config` in `ENVARC:` | Copied only to the documents drawer | copy by hand (test 8) |

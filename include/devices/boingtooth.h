@@ -382,7 +382,10 @@ struct BTInfo {
     char  bi_Model[48];        /*  96 Pi model (device tree)                */
     char  bi_Firmware[32];     /* 144 firmware file loaded, "" none         */
     char  bi_Name[BT_NAME_LEN];/* 176 local name                            */
-    ULONG bi_Reserved[4];      /* 240                                       */
+    ULONG bi_TimerLateMax;     /* 240 worst timer.device lateness of the run loop, ms */
+    ULONG bi_AudState;         /* 244 bytes: A2DP BTSS_*, HFP BTSS_*, BTCODEC_*, SBC bitpool max */
+    ULONG bi_AudRate;          /* 248 A2DP sample rate, Hz, 0 none          */
+    ULONG bi_AudLoss;          /* 252 A2DP underruns << 16 | drops (each saturated at 65535) */
 };                             /* 256                                       */
 
 /* ---------------------------------------------------------------------- */

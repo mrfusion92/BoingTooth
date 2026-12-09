@@ -12,6 +12,7 @@
 #include "hw/hw.h"
 #include "port/port.h"
 #include "core/core.h"
+#include "audio/audio.h"
 
 static void put_str(char *dst, ULONG size, const char *src)
 {
@@ -63,6 +64,7 @@ static void fill_port(struct BTInfo *bi, const struct PortInfo *pi, const struct
     bi->bi_Snoop = pi->snoop_on;
     bi->bi_HwErrors = pi->hw_errors + pi->power_cycles;
     bi->bi_Uptime = pi->uptime_ms / 1000;
+    bi->bi_TimerLateMax = pi->timer_late_max_ms;
     if (pi->baud_current)
         bi->bi_Baud = pi->baud_current;
     memcpy(bi->bi_Addr, pi->bd_addr, 6);
@@ -117,7 +119,10 @@ void info_refresh(void)
     bi.bi_LastError = db->db_LastError;
     bi.bi_StackUsed = task_stack_used();
     bi.bi_StackSize = BT_TASK_STACK;
-    memset(bi.bi_Reserved, 0, sizeof(bi.bi_Reserved));
+    bi.bi_TimerLateMax = 0;
+    bi.bi_AudState = 0;
+    bi.bi_AudRate = 0;
+    bi.bi_AudLoss = 0;
     if (bi.bi_Name[0] == 0)
         put_str(bi.bi_Name, sizeof(bi.bi_Name), cfg->bc_Name);
 
@@ -136,6 +141,16 @@ void info_refresh(void)
             port_get_info(&pi);
             fill_port(&bi, &pi, &hw, have_hw);
         }
+    }
+    if (dispatch_module_up(DEVM_AUDIO)) {
+        struct AudInfo ai;
+
+        aud_get_info(&ai);
+        bi.bi_AudState = ((ULONG)ai.a2dp_state << 24) | ((ULONG)ai.hfp_state << 16) |
+                         ((ULONG)ai.codec << 8) | ai.bitpool_max;
+        bi.bi_AudRate = ai.sample_rate;
+        bi.bi_AudLoss = ((ai.underruns > 0xFFFF ? 0xFFFFUL : ai.underruns) << 16) |
+                        (ai.drops > 0xFFFF ? 0xFFFFUL : ai.drops);
     }
     if (dispatch_module_up(DEVM_CORE)) {
         struct CoreInfo ci;

@@ -61,6 +61,30 @@ static BTErr hw_power_line_set(const struct HWPowerLine *l, BOOL on)
     return BTERR_HWFAIL;
 }
 
+/* P1 T3: the state of expander pins 0..7 before and after power-on, to see which line
+   brings the chip up. '-' = could not be read. */
+static void hw_power_log_pins(const char *when)
+{
+    char buf[9];
+    UBYTE pin;
+    ULONG state;
+
+    for (pin = 0; pin < 8; pin++)
+    {
+        if (!hw_mbox_exp_get(pin, &state))
+            buf[pin] = '-';
+        else
+            buf[pin] = state ? '1' : '0';
+    }
+    buf[8] = '\0';
+    HW_LOG(BTLOG_INFO, "power: expander pins 0..7 %s power-on: %s", when, buf);
+}
+
+static BOOL hw_power_uses_expander(void)
+{
+    return hw.plat.power.kind == HW_PWR_EXPANDER || hw.plat.power_alt.kind == HW_PWR_EXPANDER;
+}
+
 BOOL hw_power_shared(void)
 {
     return hw.plat.power.shared || hw.plat.power_alt.kind != HW_PWR_NONE;
@@ -83,6 +107,9 @@ BTErr hw_power(BOOL on)
     {
         /* The oscillator before the line goes high (hci_bcm does the same) */
         hw_lpo_ensure();
+
+        if (hw_power_uses_expander())
+            hw_power_log_pins("before");
 
         /* A line that cannot be read is treated as low and set anyway; only a
            failed set is an error */
@@ -127,6 +154,8 @@ BTErr hw_power(BOOL on)
             if (changed)
                 hw_delay_ms(HW_POWER_SETTLE_MS);
 
+            if (hw_power_uses_expander())
+                hw_power_log_pins("after");
             hw.power_state = HW_PSTATE_ON;
             hw.cts_probe_pending = 1;
         }

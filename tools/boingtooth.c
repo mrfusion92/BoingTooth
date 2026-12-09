@@ -49,11 +49,13 @@ enum {
 
 #define USAGE \
     "Usage: BoingTooth START [WAIT] [TIMEOUT=n] [QUIET] [BAUD=n] [FIRMWARE=file]\n" \
-    "                       [SNOOP] [BTLOG=mask] [RESET] [NOPARK] [NODMA] [NOIRQ] [NOFLOW]\n" \
+    "                       [SNOOP [FILE=path]] [BTLOG=mask] [RESET] [NOPARK] [NODMA] [NOIRQ]\n" \
+    "                       [NOFLOW]\n" \
     "       BoingTooth STOP [FORCE]\n" \
     "       BoingTooth INFO\n" \
     "       BoingTooth LOG [FOLLOW] [TO=file] [LEVEL=error|warn|info|debug]\n" \
     "       BoingTooth SNOOP ON|OFF [FILE=path]\n" \
+    "       BoingTooth RESET [NOPARK]      (debug: force a chip recovery)\n" \
     "Settings (name, Ctrl+Alt+Del reboots, ...) are in SYS:Prefs/BoingTooth.\n"
 
 static LONG args[A_COUNT];
@@ -99,7 +101,8 @@ static BOOL build_start_opts(char *buf, LONG size)
     if (args[A_BAUD])     ADD("BAUD=%ld\n", *(LONG *)args[A_BAUD]);
     if (args[A_FIRMWARE]) ADD("FIRMWARE=%s\n", (const char *)args[A_FIRMWARE]);
     if (args[A_BTLOG])    ADD("BTLOG=%ld\n", *(LONG *)args[A_BTLOG]);
-    if (args[A_SNOOP])    ADD("SNOOP\n");
+    if (args[A_SNOOP] && args[A_FILE]) ADD("SNOOP=%s\n", (const char *)args[A_FILE]);
+    else if (args[A_SNOOP])            ADD("SNOOP\n");
     if (args[A_RESET])    ADD("RESET\n");
     if (args[A_NOPARK])   ADD("NOPARK\n");
     if (args[A_NODMA])    ADD("NODMA\n");
@@ -231,6 +234,19 @@ static LONG cmd_stop(void)
 
 /* ---- INFO -------------------------------------------------------------------- */
 
+static const char *btc_streamstate(UBYTE s)
+{
+    static const char *const n[] = { "closed", "connecting", "open", "starting", "streaming",
+                                     "suspended", "preempted", "lost" };
+    return s < 8 ? n[s] : "?";
+}
+
+static const char *btc_codec(UBYTE c)
+{
+    static const char *const n[] = { "none", "SBC", "CVSD", "mSBC" };
+    return c < 4 ? n[c] : "?";
+}
+
 static void print_uptime(ULONG s)
 {
     BT_Printf("%lu:%02lu:%02lu", s / 3600, (s / 60) % 60, s % 60);
@@ -330,6 +346,15 @@ static LONG cmd_info(void)
            (LONG)bi.bi_StackSize);
     print_uptime(bi.bi_Uptime);
     BT_PutStr("\n");
+    BT_Printf("Timing     run loop timer late, worst %lu ms\n", (LONG)bi.bi_TimerLateMax);
+    if (bi.bi_AudState & 0xFFFF0000UL) {
+        BT_Printf("Audio      A2DP %s, HFP %s, codec %s, bitpool max %ld, %lu Hz, "
+                  "underruns %lu, drops %lu\n",
+               (LONG)btc_streamstate((UBYTE)(bi.bi_AudState >> 24)),
+               (LONG)btc_streamstate((UBYTE)(bi.bi_AudState >> 16)),
+               (LONG)btc_codec((UBYTE)(bi.bi_AudState >> 8)), (LONG)(bi.bi_AudState & 0xFF),
+               (LONG)bi.bi_AudRate, (LONG)(bi.bi_AudLoss >> 16), (LONG)(bi.bi_AudLoss & 0xFFFF));
+    }
     if (bi.bi_Snoop)
         BT_PutStr("HCI snoop  on\n");
 
@@ -501,6 +526,36 @@ static LONG cmd_snoop(void)
     return 0;
 }
 
+/* ---- RESET ------------------------------------------------------------------- */
+
+/* Debug command (P2 R7.8, P2-T11, P2-T13): BTCMD_POWER with io_Length = BT_POWER_RESET makes
+   the port start a chip recovery; NOPARK (iobt_Arg1) first turns off the UART parking. */
+static LONG cmd_reset(void)
+{
+    struct IOBTReq *io;
+    BYTE err;
+
+    io = btc_open(0, &err);
+    if (!io)
+        return open_fail(err);
+    io->iobt_Req.io_Command = BTCMD_POWER;
+    io->iobt_Req.io_Flags = 0;
+    io->iobt_Req.io_Length = BT_POWER_RESET;
+    io->iobt_Req.io_Data = NULL;
+    io->iobt_Arg1 = args[A_NOPARK] ? BT_POWERF_NOPARK : 0;
+    io->iobt_Arg2 = 0;
+    DoIO((struct IORequest *)io);
+    err = io->iobt_Req.io_Error;
+    if (err) {
+        BT_Printf("BoingTooth: cannot reset: %s\n", (LONG)(io->iobt_BTError ? lasterr_text(io->iobt_BTError) : btc_errtext(err)));
+        btc_close(io);
+        return 10;
+    }
+    btc_close(io);
+    say("Chip recovery started\n");
+    return 0;
+}
+
 /* ---- main --------------------------------------------------------------------- */
 
 LONG app_main(struct WBStartup *wb)
@@ -508,6 +563,7 @@ LONG app_main(struct WBStartup *wb)
     struct RDArgs *rda;
     LONG rc;
     int actions;
+    BOOL snoop_act, reset_act;
 
     if (wb)
         return RETURN_FAIL;     /* a shell command */
@@ -518,7 +574,12 @@ LONG app_main(struct WBStartup *wb)
         return RETURN_ERROR;
     }
     quiet = args[A_QUIET] != 0;
-    actions = !!args[A_START] + !!args[A_STOP] + !!args[A_INFO] + !!args[A_LOG] + !!args[A_SNOOP];
+    /* SNOOP is a START option when START is given; RESET and NOPARK alone are the debug command. */
+    snoop_act = args[A_SNOOP] && !args[A_START];
+    reset_act = (args[A_RESET] || args[A_NOPARK]) && !args[A_START] && !args[A_STOP] &&
+                !args[A_INFO] && !args[A_LOG] && !snoop_act;
+    actions = !!args[A_START] + !!args[A_STOP] + !!args[A_INFO] + !!args[A_LOG] + !!snoop_act +
+              !!reset_act;
     if (actions != 1) {
         BT_PutStr(USAGE);
         FreeArgs(rda);
@@ -528,6 +589,7 @@ LONG app_main(struct WBStartup *wb)
     else if (args[A_STOP])  rc = cmd_stop();
     else if (args[A_INFO])  rc = cmd_info();
     else if (args[A_LOG])   rc = cmd_log();
+    else if (reset_act)     rc = cmd_reset();
     else                    rc = cmd_snoop();
     FreeArgs(rda);
     return rc;

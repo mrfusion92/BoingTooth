@@ -78,10 +78,31 @@ static void power_waiters(UBYTE state, BOOL timeout_check)
     }
 }
 
+/* P7 T7.4: a missing firmware file is a failed start, not a silent run on the ROM
+   firmware. The port tells it while the chip is being set up; the bring-up that ends
+   in WORKING is then turned into BTCTRL_ERROR (the cause is in the log and in
+   bi_LastError). A STOP and START after the file is back works without a reboot. */
+static BOOL fw_missing;
+static struct PortListener ctrl_port_listener;
+
+static void ctrl_port_notify(UBYTE what, ULONG value)
+{
+    if (what == PORT_NOTE_FIRMWARE)
+        fw_missing = (value == PORT_FW_MISSING);
+}
+
 static void ctrl_set_state(UBYTE state)
 {
     struct DevBase *db = DevBase;
 
+    if (state == BTCTRL_WORKING && fw_missing) {
+        struct PortInfo pi;
+
+        port_get_info(&pi);
+        BT_LOG(BTLOG_ERROR, BTMOD_DEV, "no firmware %s.hcd in %s", pi.chip_name, BT_FIRMWARE_DIR);
+        dev_report_fatal(BTMOD_DEV, BTERR_FIRMWARE, "Bluetooth chip firmware file missing");
+        return;
+    }
     if (db->db_CtrlState == state)
         return;
     db->db_CtrlState = state;
@@ -137,6 +158,9 @@ BTErr ctrl_init(void)
     ctrl_hci_reg.callback = &ctrl_hci_handler;
     hci_add_event_handler(&ctrl_hci_reg);
     DevBase->db_CtrlState = BTCTRL_OFF;
+    fw_missing = FALSE;
+    ctrl_port_listener.notify = ctrl_port_notify;
+    port_add_listener(&ctrl_port_listener);
     btstack_run_loop_set_timer_handler(&ctrl_timer, &ctrl_info_timer);
     btstack_run_loop_set_timer(&ctrl_timer, BT_INFO_PERIOD_MS);
     btstack_run_loop_add_timer(&ctrl_timer);
@@ -146,6 +170,7 @@ BTErr ctrl_init(void)
 
 void ctrl_shutdown(void)
 {
+    port_remove_listener(&ctrl_port_listener);
     if (ctrl_timer_on) {
         btstack_run_loop_remove_timer(&ctrl_timer);
         ctrl_timer_on = FALSE;
@@ -259,11 +284,24 @@ static void abort_resident(struct IOBTReq *io)
     UNUSED(io);     /* a stop cannot be aborted; the request ends with the stop */
 }
 
+/* Declared in P2's port_internal.h; the debug RESET command (NOPARK) needs it. */
+void port_uart_set_park(BOOL enable);
+
 static LONG cmd_power(struct IOBTReq *io)
 {
     struct DevBase *db = DevBase;
     BOOL want = io->iobt_Req.io_Length != 0;
     BTErr err;
+
+    if (io->iobt_Req.io_Length == BT_POWER_RESET) {
+        /* debug command C:BoingTooth RESET [NOPARK] (P2 R7.8) */
+        if (db->db_CtrlState != BTCTRL_WORKING)
+            return BTERR_NOTREADY;
+        if (io->iobt_Arg1 & BT_POWERF_NOPARK)
+            port_uart_set_park(FALSE);
+        port_force_recovery();
+        return BT_OK;
+    }
 
     if (want && db->db_CtrlState == BTCTRL_WORKING)
         return BT_OK;

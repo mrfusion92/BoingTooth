@@ -35,6 +35,8 @@
 
 #define BT_STOP_TIMEOUT_MS      3000    /* wait for HCI off at shutdown */
 #define BT_POWER_TIMEOUT_MS     30000   /* BTCMD_POWER on, firmware download included */
+#define BT_POWER_RESET          2       /* BTCMD_POWER io_Length: debug, force a chip recovery (P2 R7.8) */
+#define BT_POWERF_NOPARK        0x01    /* with BT_POWER_RESET, iobt_Arg1: no UART parking (P2-T11) */
 #define BT_INFO_PERIOD_MS       1000    /* BTInfo refresh */
 
 #define BT_DEFAULT_NAME         "Amiga"
