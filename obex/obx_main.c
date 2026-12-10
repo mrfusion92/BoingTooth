@@ -70,7 +70,9 @@ enum { A_SERVE, A_STOP, A_SEND, A_SETTINGS, A_TO, A_INBOX, A_QUIET, A_FILES, A_C
     "       BTObex SEND TO=device FILES=file... [QUIET]\n" \
     "       BTObex SETTINGS\n" \
     "TO is a paired device (name, alias or the start of one) or an address.\n" \
-    "Run SERVE with a 16 KB stack: Run >NIL: Stack 16384 BTObex SERVE\n"
+    "SERVE needs a 16 KB stack: Stack 16384 before it, or in S:User-Startup\n" \
+    "  Run >NIL: Stack 16384 +\n" \
+    "  C:BTObex SERVE\n"
 
 static BOOL ui_libs;        /* intuition, graphics and gadtools are open        */
 static BOOL ui_ok;          /* obx_ui_init() succeeded                          */
@@ -635,7 +637,7 @@ static LONG do_serve(LONG *args)
     me = (struct Process *)FindTask(NULL);
     stack = (ULONG)me->pr_Task.tc_SPUpper - (ULONG)me->pr_Task.tc_SPLower;
     if (stack < OBX_STACK_MIN)
-        obx_log("Warning: the stack is %lu bytes, %lu are needed (Run >NIL: Stack 16384 BTObex SERVE)",
+        obx_log("Warning: the stack is %lu bytes, %lu are needed (use Stack 16384 first)",
                 stack, (ULONG)(OBX_STACK_MIN + 4096));
 
     obx_fs_check_inbox();

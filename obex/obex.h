@@ -43,6 +43,8 @@
 #define OBX_MAX_PACKET      16384   /* offered in CONNECT; we never send more than min(ours, peer_max) */
 #define OBX_MIN_PACKET      255     /* OBEX minimum; peer_max is never below it */
 #define OBX_IDLE_S          60      /* session idle timeout                    */
+#define OBX_RESPONSE_S      300     /* client: wait for the response to a request
+                                       (the phone may ask its user first)      */
 #define OBX_OBEX_VERSION    0x10    /* OBEX 1.0, as OPP 1.1 expects            */
 #define OBX_RBUF_SIZE       4096    /* one CMD_READ                            */
 #define OBX_FBUF_SIZE       8192    /* file I/O piece                          */

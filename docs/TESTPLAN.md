@@ -496,7 +496,7 @@ result (STUDY §9.6), not as a test 1 failure.
 [STUDY-FILES §9] [P5 §16.7 items 1–6] [P8 §17 items 1–7]
 
 **Setup:** installer with "Start file exchange at boot" (inbox `SYS:BTInbox`), or by hand
-`Run >NIL: Stack 16384 BTObex SERVE`. Peers: an Android phone, a Windows 10/11 PC, a Linux PC
+`Stack 16384` then `Run >NIL: C:BTObex SERVE`. Peers: an Android phone, a Windows 10/11 PC, a Linux PC
 with BlueZ (`obexctl` or Blueman). The phone and the Linux PC are paired; mark one of
 them *trusted* in the preferences.
 

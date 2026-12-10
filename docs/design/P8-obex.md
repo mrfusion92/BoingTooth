@@ -241,7 +241,9 @@ End reasons `OBX_END_*`: `DONE`, `REMOTE` (remote disconnected), `ABORTED` (user
 2. RFCOMM open → send `CONNECT` (version, flags 0, `OBX_MAX_PACKET`, no Target).
    Response success → `peer_max`, state `IDLE`, `ops->connected(s)`. Failure → `OBX_END_REFUSED`.
 3. Operations are driven by the job (§7.2) through `obx_cli_request(s, opcode, final)` and
-   the response callback `ops->response(s, code)`.
+   the response callback `ops->response(s, code)`. After each request the client waits up to
+   `OBX_RESPONSE_S` (300 s) for the response instead of `OBX_IDLE_S`: a phone may hold the
+   response to the first `PUT` while its user decides whether to accept the file.
 4. `obx_session_finish(s)`: `DISCONNECT`, wait for its response (5 s), `RFCCLOSE`.
 5. User cancel during an operation: send `ABORT` (wait 5 s for its response), then step 4.
 
@@ -510,8 +512,9 @@ tools/entry.S tools/startup.c tools/btclient.c ${OBX_SOURCES} ${OBX_BTSTACK_SOUR
 - Installer: copy `C:BTObex` and `C:BTObex.info`; ask for the inbox (default `SYS:BTInbox`,
   created); write `ENVARC:BoingTooth/BTObex.prefs` with `INBOX=` if the file does not exist; ask
   "Start file exchange at boot?" (default yes) → add after the `BoingTooth START` line in
-  `S:User-Startup`: `Run >NIL: Stack 16384 BTObex SERVE` (in the same BoingTooth block the
-  installer already manages).
+  `S:User-Startup`, in the same BoingTooth block the installer already manages:
+  `Run >NIL: Stack 16384 +` and `C:BTObex SERVE` on the next line (the `+` continues the
+  `Run`, so the larger stack applies only to the new process, never to the boot shell).
 - README: "File exchange" section (send, receive, settings; `SERVE` follows `BoingTooth
   STOP`/`START` by itself), the non-commercial note covering `BTObex`.
 

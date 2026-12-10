@@ -98,6 +98,58 @@
 )
 (makedir "ENVARC:BoingTooth")
 (makedir "ENV:BoingTooth")
+
+; ---- file exchange (C:BTObex, OBEX Object Push) ------------------------------------------------
+
+(copyfiles
+    (prompt "Installing the file exchange command C:BTObex")
+    (help @copyfiles-help)
+    (source "C/BTObex")
+    (dest "C:")
+    (infos)
+)
+(set #inbox
+    (askdir
+        (prompt "Where should files received over Bluetooth go? The drawer is created "
+                "if it does not exist.")
+        (help "Phones and computers that send a file to the Amiga put it in this drawer. "
+              "You can change it later with BTObex SETTINGS.")
+        (default "SYS:BTInbox")
+        (newpath)
+    )
+)
+(if (not (exists #inbox))
+    (makedir #inbox)
+)
+; the settings file; an existing one (inbox and other settings) is kept
+(if (not (exists "ENVARC:BoingTooth/BTObex.prefs"))
+    (
+        (textfile
+            (prompt "Writing the file exchange settings")
+            (help @textfile-help)
+            (dest "ENVARC:BoingTooth/BTObex.prefs")
+            (append ("INBOX=%s\n" #inbox))
+        )
+        (copyfiles
+            (prompt "Copying the file exchange settings to ENV:")
+            (help @copyfiles-help)
+            (source "ENVARC:BoingTooth/BTObex.prefs")
+            (dest "ENV:BoingTooth")
+        )
+    )
+)
+(set #obex-boot
+    (askbool
+        (prompt "Start the file exchange at boot?\n\n"
+                "Then phones and computers can send files to the Amiga whenever Bluetooth "
+                "runs, and files can be dropped on the \"Bluetooth\" icon on Workbench.")
+        (help "The line \"Run >NIL: Stack 16384 + C:BTObex SERVE\" is added to "
+              "S:User-Startup with the BoingTooth line. BTObex SERVE never keeps Bluetooth "
+              "running: BoingTooth STOP still stops it.")
+        (choices "Start at boot" "Not at boot")
+        (default 1)
+    )
+)
 ; the commented sample of the serial units; an existing (edited) file is kept
 (if (not (exists "ENVARC:BoingTooth/btserial.config"))
     (copyfiles
@@ -180,7 +232,8 @@
 (startup "BoingTooth"
     (prompt "Add BoingTooth to S:User-Startup so that Bluetooth starts at boot?")
     (help @startup-help)
-    (command "C:BoingTooth START QUIET\n")
+    (command "C:BoingTooth START QUIET\n"
+             (if #obex-boot "Run >NIL: Stack 16384 +\nC:BTObex SERVE\n" ""))
 )
 (complete 100)
 

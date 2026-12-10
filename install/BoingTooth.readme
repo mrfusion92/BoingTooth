@@ -2,7 +2,7 @@ Short:        Bluetooth for Amiga with PiStorm + Emu68
 Author:       BoingTooth contributors
 Uploader:     see README.md
 Type:         comm/misc
-Version:      1.0
+Version:      2.0
 Architecture: m68k-amigaos >= 3.1
 Requires:     Emu68, PiStorm, Raspberry Pi with Bluetooth, AHI 4 (audio only)
 Replaces:     none
@@ -31,6 +31,9 @@ What works
  - Audio to Bluetooth headphones through AHI (boingtooth.audio) and the headset
    microphone.
  - Preferences program SYS:Prefs/BoingTooth, command C:BoingTooth.
+ - File exchange with phones and computers (OBEX Object Push): C:BTObex
+   receives files into an inbox drawer and sends files from the Shell or by
+   dropping icons on its "Bluetooth" AppIcon.
 
 Requirements
 ------------
@@ -44,10 +47,14 @@ Installation
 ------------
 Double-click Install-BoingTooth. By hand: copy Devs/boingtooth.device and
 Devs/btserial.device to DEVS:, Devs/AHI/boingtooth.audio to DEVS:AHI,
-Devs/AudioModes/BOINGTOOTH to DEVS:AudioModes, C/BoingTooth to C:, Prefs/BoingTooth
-to SYS:Prefs; copy Devs/Firmware/BoingTooth/#? to DEVS:Firmware/BoingTooth; add this line to S:User-Startup:
+Devs/AudioModes/BOINGTOOTH to DEVS:AudioModes, C/BoingTooth and C/BTObex
+(with its icon) to C:, Prefs/BoingTooth to SYS:Prefs; copy
+Devs/Firmware/BoingTooth/#? to DEVS:Firmware/BoingTooth; add these lines to
+S:User-Startup (the last two for the file exchange):
 
     C:BoingTooth START QUIET
+    Run >NIL: Stack 16384 +
+    C:BTObex SERVE
 
 Use
 ---
@@ -62,6 +69,16 @@ C:BoingTooth:
     BoingTooth LOG [FOLLOW] [TO=file] [LEVEL=error|warn|info|debug]
     BoingTooth SNOOP ON|OFF [FILE=path]
 Return codes: 0 ok, 5 warning, 10 error, 20 the device cannot be opened.
+
+C:BTObex:
+    BTObex SERVE [INBOX=dir]
+    BTObex SEND TO=device FILES=file... [QUIET]
+    BTObex STOP
+    BTObex SETTINGS
+SERVE receives files (trusted devices without asking, others with a
+requester) and never keeps Bluetooth running. SEND sends files to a paired
+device (name, alias or address). SETTINGS: inbox, who may send, maximum size.
+SERVE needs a 16 KB stack.
 
 Serial units are set in ENVARC:BoingTooth/btserial.config (sample: btserial.config).
 

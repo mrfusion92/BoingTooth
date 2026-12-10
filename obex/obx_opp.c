@@ -734,6 +734,25 @@ void obx_job_cancel(struct ObxJob *job)
 /* Workbench queue: starts the next waiting job when none runs. */
 void obx_job_next(void)
 {
+    /* SERVE has a weak opener: it cannot start Bluetooth, so while it is
+       stopped every queued send would fail with a requester of its own.
+       Drop them all with one requester instead. */
+    if (obx_g.serve && !obx_g.running && !obx_g.cur_job) {
+        struct ObxJob *job;
+        ULONG n = 0;
+
+        while ((job = (struct ObxJob *)RemHead((struct List *)&obx_g.jobs)) != NULL) {
+            obx_job_free(job);
+            n++;
+        }
+        if (n)
+            obx_ui_error(n == 1 ? "Bluetooth is not running: the files were not sent.\n"
+                                  "Start it with 'BoingTooth START' and send them again."
+                                : "Bluetooth is not running: %lu sends were cancelled.\n"
+                                  "Start it with 'BoingTooth START' and send them again.",
+                         n);
+        return;
+    }
     while (!obx_g.cur_job) {
         struct ObxJob *job = (struct ObxJob *)RemHead((struct List *)&obx_g.jobs);
 

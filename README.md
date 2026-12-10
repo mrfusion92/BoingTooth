@@ -22,6 +22,9 @@ hardware yet. See [docs/STUDY.md](docs/STUDY.md) and [docs/DESIGN.md](docs/DESIG
 - Audio to Bluetooth headphones through AHI (`boingtooth.audio`, A2DP + SBC, AVRCP keys) and
   the headset microphone (HFP).
 - Preferences program `SYS:Prefs/BoingTooth` and the command `C:BoingTooth`.
+- File exchange with phones and computers (OBEX Object Push): `C:BTObex` receives the files
+  they send into an inbox drawer, and sends files from the Shell or by dropping icons on its
+  "Bluetooth" AppIcon. Browsing folders (OBEX File Transfer) is not included.
 - Not included: the Amiga as a Bluetooth speaker (A2DP sink).
 
 ## Requirements
@@ -41,10 +44,13 @@ hardware yet. See [docs/STUDY.md](docs/STUDY.md) and [docs/DESIGN.md](docs/DESIG
 
 With the Installer: unpack the archive and double-click `Install-BoingTooth`. It copies
 `boingtooth.device` and `btserial.device` to `DEVS:`, the AHI driver and mode file (only if AHI is
-installed), `C:BoingTooth`, `SYS:Prefs/BoingTooth` and the documents, and offers to add this line
-to `S:User-Startup`:
+installed), `C:BoingTooth`, `C:BTObex`, `SYS:Prefs/BoingTooth` and the documents, asks for the
+drawer that receives files (default `SYS:BTInbox`), and offers to add these lines to
+`S:User-Startup` (the last two only if you want the file exchange at boot):
 
     C:BoingTooth START QUIET
+    Run >NIL: Stack 16384 +
+    C:BTObex SERVE
 
 By hand: copy the files of the archive drawers (`Devs`, `C`, `Prefs`) to the same places on your
 system disk, create `ENVARC:BoingTooth` and the drawer `DEVS:Firmware/BoingTooth`, copy the `.hcd`
@@ -74,6 +80,24 @@ Return codes: 0 ok, 5 warning, 10 error, 20 the device cannot be opened. `START`
 stack running; its options apply at the next start of the stack. `INFO` shows the Pi model,
 chip, firmware, address, UART and transport in use, traffic counters, connections and the
 paired devices.
+
+**File exchange** (`C:BTObex`):
+
+    BTObex SERVE [INBOX=dir]
+    BTObex SEND TO=device FILES=file... [QUIET]
+    BTObex STOP
+    BTObex SETTINGS
+
+`SERVE` receives files: phones and computers find "BoingTooth Object Push" and their "Send via
+Bluetooth" puts the file in the inbox. Files from devices marked as trusted are accepted
+without asking, others show a requester (the setting "Accept files from" changes this).
+`SERVE` follows Bluetooth by itself: it waits while Bluetooth is stopped and never keeps it
+running, so `BoingTooth STOP` still stops it. On Workbench it adds a "Bluetooth" AppIcon
+(drop files on it to send them) and two Tools menu items. `SEND` sends files to a paired
+device (`TO` is its name, alias, the start of one, or its address). `SETTINGS` (or a
+double-click on the AppIcon or on `C:BTObex`) opens the settings: inbox, who may send files,
+maximum size, AppIcon, progress windows. The settings are in `ENVARC:BoingTooth/BTObex.prefs`.
+`SERVE` needs a 16 KB stack. Return codes as for `C:BoingTooth`.
 
 **Serial:** `btserial.device` units are configured in `ENVARC:BoingTooth/btserial.config`;
 a commented sample is in [install/btserial.config](install/btserial.config).

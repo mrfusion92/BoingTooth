@@ -450,6 +450,10 @@ void obx_out_send(struct ObxSession *s)
     s->olen = obex_message_builder_get_message_length(s->obuf);
     rq_set(s->wr, CMD_WRITE, s->handle, s->obuf, s->olen);
     obx_req_send(s->wr);
+    /* A client waits for the response: a phone may hold it while its user
+       decides whether to accept the file, longer than the idle timeout. */
+    if (s->role == OBX_ROLE_CLIENT)
+        obx_timer_set(&s->idle, OBX_RESPONSE_S * 1000);
 }
 
 /* ---------------------------------------------------------------------- */
