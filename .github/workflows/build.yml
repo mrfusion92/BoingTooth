@@ -67,12 +67,15 @@ jobs:
 
     - name: Archive
       shell: bash
-      run: cd ${{runner.workspace}}/install && zip -r ../BoingTooth.zip BoingTooth
+      # Into the workspace: in a container job runner.workspace is a host path
+      # that is not mounted, so upload-artifact would not find the zip there.
+      run: cd ${{runner.workspace}}/install && zip -r "$GITHUB_WORKSPACE/BoingTooth.zip" BoingTooth
 
     - uses: actions/upload-artifact@v4
       with:
         name: BoingTooth
-        path: ${{runner.workspace}}/BoingTooth.zip
+        path: BoingTooth.zip
+        if-no-files-found: error
         retention-days: 7
 
   release:
