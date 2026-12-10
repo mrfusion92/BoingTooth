@@ -77,12 +77,19 @@ jobs:
         lha aq "$GITHUB_WORKSPACE/BoingTooth.lha" BoingTooth
         lhasa l "$GITHUB_WORKSPACE/BoingTooth.lha"
 
-    - uses: actions/upload-artifact@v4
+    # Two artifacts, each uploaded as it is (archive: false), so the download
+    # is the .zip or the .lha itself, not a zip around them.
+    - uses: actions/upload-artifact@v7
       with:
-        name: BoingTooth
-        path: |
-          BoingTooth.zip
-          BoingTooth.lha
+        path: BoingTooth.zip
+        archive: false
+        if-no-files-found: error
+        retention-days: 7
+
+    - uses: actions/upload-artifact@v7
+      with:
+        path: BoingTooth.lha
+        archive: false
         if-no-files-found: error
         retention-days: 7
 
@@ -93,9 +100,10 @@ jobs:
     permissions:
       contents: write
     steps:
-    - uses: actions/download-artifact@v4
+    - uses: actions/download-artifact@v8
       with:
-        name: BoingTooth
+        pattern: BoingTooth.*
+        merge-multiple: true
         path: ${{runner.workspace}}/uploads
     - uses: softprops/action-gh-release@v2
       with:
