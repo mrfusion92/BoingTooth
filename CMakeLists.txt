@@ -3,7 +3,7 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 cmake_minimum_required(VERSION 3.14.0)
-project(BoingTooth VERSION 1.0.0 LANGUAGES C ASM)
+project(BoingTooth VERSION 2.0.0 LANGUAGES C ASM)
 
 include(cmake/verstring.cmake)
 include(cmake/btstack_patches.cmake)
@@ -56,6 +56,7 @@ include(src/serial/sources.cmake)
 include(src/audio/sources.cmake)
 include(btserial/sources.cmake)
 include(ahi/sources.cmake OPTIONAL)
+include(obex/sources.cmake)
 
 # ---- libc subset (every binary) ----------------------------------------------------
 add_library(btcommon STATIC src/common/libc_min.c src/common/setjmp.S)
@@ -172,6 +173,23 @@ target_link_libraries(bt_prefs btcommon amiga gcc)
 set_target_properties(bt_prefs PROPERTIES OUTPUT_NAME BoingTooth SUFFIX ""
                       RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/Prefs)
 
+# ---- C:BTObex (P8, file exchange) ------------------------------------------------------------
+# BTstack's OBEX files are compiled into the program with obex/btstack_config.h (obex/ first in
+# the include path), never modified.
+bt_verstring(OBX_VER "BTObex")
+add_executable(bt_obex tools/entry.S tools/startup.c tools/btclient.c
+               ${OBX_SOURCES} ${OBX_BTSTACK_SOURCES})
+bt_options(bt_obex)
+target_compile_options(bt_obex PRIVATE $<$<COMPILE_LANGUAGE:C>:-fno-builtin>)
+set_source_files_properties(${OBX_SOURCES} PROPERTIES COMPILE_OPTIONS "${BT_WARN}")
+set_source_files_properties(${OBX_BTSTACK_SOURCES} PROPERTIES COMPILE_OPTIONS "-Wall")
+target_compile_definitions(bt_obex PRIVATE ${OBX_VER_DEFINES} ${BTSTACK_DEFINES})
+target_include_directories(bt_obex PRIVATE ${OBX_INCLUDE_DIRS})
+target_link_options(bt_obex PRIVATE ${BT_LDFLAGS})
+target_link_libraries(bt_obex btcommon amiga gcc)
+set_target_properties(bt_obex PROPERTIES OUTPUT_NAME BTObex SUFFIX ""
+                      RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/C)
+
 # ---- installation tree = the archive layout (prefix BoingTooth/) ------------------------------
 install(PROGRAMS $<TARGET_FILE:boingtooth.device> $<TARGET_FILE:btserial.device>
         DESTINATION BoingTooth/Devs)
@@ -181,7 +199,8 @@ if(TARGET boingtooth.audio)
         install(FILES ${CMAKE_BINARY_DIR}/BOINGTOOTH DESTINATION BoingTooth/Devs/AudioModes)
     endif()
 endif()
-install(PROGRAMS $<TARGET_FILE:bt_cli> DESTINATION BoingTooth/C)
+install(PROGRAMS $<TARGET_FILE:bt_cli> $<TARGET_FILE:bt_obex> DESTINATION BoingTooth/C)
+install(FILES obex/BTObex.info DESTINATION BoingTooth/C)
 install(PROGRAMS $<TARGET_FILE:bt_prefs> DESTINATION BoingTooth/Prefs)
 install(FILES prefs/BoingTooth.info DESTINATION BoingTooth/Prefs)
 install(FILES install/Install-BoingTooth install/Install-BoingTooth.info DESTINATION BoingTooth)

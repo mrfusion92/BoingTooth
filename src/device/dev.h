@@ -32,6 +32,7 @@
 /* ---- openers ----------------------------------------------------------- */
 
 #define DOF_NOSTART   0x0001            /* opened with BTOPF_NOSTART          */
+#define DOF_WEAK      0x0002            /* opened with BTOPF_WEAK (also NOSTART) */
 
 struct DevOpener {
     struct Node      o_Node;            /* in db_Openers (Forbid)             */
@@ -60,7 +61,7 @@ struct DevOpener {
 
 struct DevBase {
     struct Device    db_Device;
-    UWORD            db_Pad;
+    UWORD            db_Strong;         /* openers without DOF_WEAK (Forbid)  */
     BPTR             db_SegList;
     struct Unit      db_Unit;           /* unit 0                             */
     struct MsgPort   db_Port;           /* command port; mp_SigTask = BT task */

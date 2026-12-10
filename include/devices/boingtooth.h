@@ -30,7 +30,7 @@
 #include <exec/errors.h>
 
 #define BOINGTOOTH_NAME        "boingtooth.device"
-#define BOINGTOOTH_API_VERSION 1        /* lib_Version needed for this header */
+#define BOINGTOOTH_API_VERSION 2        /* lib_Version needed for this header */
 
 /* ---------------------------------------------------------------------- */
 /* OpenDevice() flags                                                       */
@@ -40,6 +40,16 @@
 #define BTOPF_NOSTART   (1UL << BTOPB_NOSTART)  /* do not start the stack; only
                                                    quick-safe commands, RESIDENT
                                                    and WAITEVENT state events */
+#define BTOPB_WEAK      1
+#define BTOPF_WEAK      (1UL << BTOPB_WEAK)     /* never starts the stack and never
+                                                   keeps it running; every command
+                                                   while it runs (API 2) */
+/* A weak opener behaves as BTOPF_NOSTART while the stack is not running. It
+   does not count when the device decides whether the stack stays up: the
+   stack stops when no other opener is left and it is not resident, and
+   BTCMD_RESIDENT release without BTRESF_FORCE ignores weak openers. When the
+   stack stops, a weak opener's pending requests end with BTIOERR_STOPPED; the
+   opener stays open and may use the stack again after the next start. */
 
 /* ---------------------------------------------------------------------- */
 /* Commands                                                                 */
@@ -76,7 +86,8 @@
 #define BTCMD_RFCCLOSE         (CMD_NONSTD + 40)  /* 49 */
 #define BTCMD_RFCSETPARAMS     (CMD_NONSTD + 41)  /* 50 */
                                                   /* 51 reserved (was RFCSTATUS) */
-                                                  /* 52..55 reserved */
+#define BTCMD_RFCSERVICE       (CMD_NONSTD + 43)  /* 52 (API 2) */
+                                                  /* 53..55 reserved */
 #define BTCMD_STREAMOPEN       (CMD_NONSTD + 47)  /* 56 */
 #define BTCMD_STREAMWRITE      (CMD_NONSTD + 48)  /* 57 */
 #define BTCMD_STREAMREAD       (CMD_NONSTD + 49)  /* 58 */
@@ -152,6 +163,7 @@
  * RFCOPEN      iobt_Addr/iobt_AddrType, io_Data/io_Length=struct BTRfcOpen
  *              -> iobt_Handle=channel handle, iobt_Addr = the peer.
  * RFCCLOSE     iobt_Handle.
+ * RFCSERVICE   iobt_Arg1=BTRFC_SERVER_OPP, iobt_Arg2=1 claim / 0 release.
  * RFCSETPARAMS iobt_Handle, io_Data=struct BTRfcParams (in and out).
  * CMD_READ     iobt_Handle, io_Data/io_Length -> io_Actual (RFCOMM data).
  * CMD_WRITE    iobt_Handle, io_Data/io_Length -> io_Actual.
@@ -293,6 +305,8 @@ struct IOBTReq {
 #define BTPROFB_AVRCP   4          /* we are target                         */
 #define BTPROFB_HFP     5          /* we are audio gateway                  */
 #define BTPROFB_BAS     6          /* battery service (LE)                  */
+#define BTPROFB_OPP     7          /* OBEX Object Push (API 2)              */
+                                   /* bit 8 reserved (OBEX File Transfer)   */
 #define BTPROFB_NONE    0xFF
 
 #define BTPROF_HID      (1U << BTPROFB_HID)
@@ -302,6 +316,7 @@ struct IOBTReq {
 #define BTPROF_AVRCP    (1U << BTPROFB_AVRCP)
 #define BTPROF_HFP      (1U << BTPROFB_HFP)
 #define BTPROF_BAS      (1U << BTPROFB_BAS)
+#define BTPROF_OPP      (1U << BTPROFB_OPP)
 
 /* Device kinds (from class of device / appearance / HID descriptor) */
 #define BTKIND_OTHER      0
@@ -643,6 +658,17 @@ struct BTPadPatch {
 #define BTRFCF_LISTEN        0x0001   /* wait for an incoming connection to our SPP server */
 #define BTRFCF_ANYADDR       0x0002   /* listen: accept any (paired or newly paired) address */
 #define BTRFCF_UUID128       0x0004   /* connect: SDP search uses ro_Uuid128 */
+#define BTRFCF_SERVER        0x0008   /* listen: ro_Channel = our server channel (BTRFC_SERVER_*), API 2 */
+
+#define BTRFC_SERVER_SPP     1        /* our RFCOMM server channels (2: HFP AG, 4: reserved) */
+#define BTRFC_SERVER_OPP     3
+
+/* BTCMD_RFCSERVICE: iobt_Arg1 = BTRFC_SERVER_OPP, iobt_Arg2 = 1 claim /
+   0 release. While claimed, the service's SDP record is offered and
+   incoming connections on that channel go only to the claimer's listeners
+   (RFCOPEN with BTRFCF_LISTEN | BTRFCF_SERVER). One claimer (BTERR_INUSE);
+   claiming twice is not an error; the claim ends when the opener closes
+   the device or the stack stops. */
 
 struct BTRfcOpen {
     UWORD ro_Version;        /*  0 BTRFC_OPEN_VERSION                      */

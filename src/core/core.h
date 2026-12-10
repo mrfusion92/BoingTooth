@@ -39,7 +39,7 @@
 
 #define CORE_MAX_LINKS       BT_MAX_CONNECTIONS /* 7 ACL links, classic + LE together (D14) */
 #define CORE_MAX_DEVICES     16     /* paired devices = NVM_NUM_LINK_KEYS = NVM_NUM_DEVICE_DB_ENTRIES (P2): no silent key eviction */
-#define CORE_MAX_PROFILES    8      /* hid, hogp, spp, a2dp, avrcp, hfp + 2 spare */
+#define CORE_MAX_PROFILES    8      /* hid, hogp, spp, a2dp, avrcp, hfp, opp + 1 spare */
 #define CORE_MAX_SETTINGS    12     /* per-device key/value settings */
 #define CORE_MAX_SDP_RECORDS 4      /* local SDP records of one profile (P6 registers 3) */
 #define CORE_NAME_LEN        BT_NAME_LEN   /* bytes incl. NUL (UTF-8 inside P3, Latin-1 in public data) */
@@ -54,6 +54,8 @@
 
 #define CORE_RFCOMM_CHANNEL_SPP     1   /* P5: serial port profile server */
 #define CORE_RFCOMM_CHANNEL_HFP_AG  2   /* P6: hands-free audio gateway   */
+#define CORE_RFCOMM_CHANNEL_OPP     3   /* P5: OBEX Object Push server    */
+                                        /* 4 reserved (OBEX File Transfer) */
 
 /* ---- CoreProfile.flags ------------------------------------------------- */
 

@@ -58,6 +58,16 @@
 #define SER_MS_MASK_IN          (BTRFC_MS_FC | BTRFC_MS_RTC | BTRFC_MS_RTR | BTRFC_MS_IC | BTRFC_MS_DV)
 #define SER_MSC_EA              0x01   /* MSC extension bit, added when sending */
 
+/* Services (second cycle, P5 section 16). SerChannel.service; 0 = SPP so that
+   zeroed slots stay SPP. Channel 4 / FTP is reserved, not implemented. */
+#define SER_SVC_SPP             0
+#define SER_SVC_OPP             1
+#define SER_OPP_SERVER_CHANNEL  CORE_RFCOMM_CHANNEL_OPP   /* 3 */
+#define SER_OPP_UUID16          0x1105
+#define SER_OPP_SERVICE_NAME    "BoingTooth Object Push"
+#define SER_OPP_VERSION         0x0101 /* OPP 1.1: GOEP 1.1 over RFCOMM, no L2CAP PSM */
+#define SER_COD_OBJECT_TRANSFER 0x00100000UL
+
 /*
  * Handles are 16 bits (iobt_Handle, BT_NO_HANDLE = 0xFFFF): generation in the
  * high byte (1..254, never 0 or 255), slot + 1 (1..8) in the low byte, so a
@@ -101,7 +111,7 @@ struct SerChannel {
     UBYTE    credits_out;          /* credits the remote still holds (our accounting) */
     UBYTE    rx_paused;            /* BTRFCP_RXPAUSE: grant no credits */
     UBYTE    can_send_requested;   /* rfcomm_request_can_send_now_event outstanding */
-    UBYTE    pad0;
+    UBYTE    service;              /* SER_SVC_* */
 
     UBYTE    modem_out;            /* our MSC signals (BTRFC_MS_*) */
     UBYTE    modem_in;             /* last remote MSC */
@@ -136,11 +146,15 @@ struct SerGlobals {
     UBYTE  sdp_found_channel;          /* first RFCOMM channel seen in the current query */
     UBYTE  next_gen;                   /* 1..SER_HANDLE_GEN_MAX, wraps */
     UBYTE  service_registered;
-    UBYTE  sdp_record[SER_SDP_RECORD_SIZE];   /* scratch for the SPP record */
+    UBYTE  sdp_record[SER_SDP_RECORD_SIZE];   /* scratch for the SPP and OPP records */
+    APTR   opp_owner;                  /* claimer of the OPP channel; NULL = not claimed */
+    UBYTE  opp_registered;             /* RFCOMM service 3 registered */
+    UBYTE  opp_pad[3];
 };
 
 extern struct SerGlobals ser_g;
 extern const struct CoreProfile ser_spp_profile;
+extern const struct CoreProfile ser_opp_profile;
 
 /* ---- ser_channel.c: table, handles, packet handler, rx/tx ---------------- */
 
@@ -204,6 +218,21 @@ void  ser_spp_profile_disconnect(const bd_addr_t addr, UBYTE addr_type);
 struct SerChannel *ser_spp_find_parked(const bd_addr_t addr);   /* OPEN, ownerless, matching */
 UBYTE ser_spp_parked_count(void);
 
+/* ---- ser_obex.c: OBEX server channels (OPP), claims, service helpers ----- */
+
+BTErr ser_obex_init(void);                       /* RFCOMM service 3 + OPP profile (disabled) */
+void  ser_obex_shutdown(void);                   /* unregisters service 3, drops the claim */
+LONG  ser_cmd_service(struct IOBTReq *io);       /* BTCMD_RFCSERVICE, never held */
+void  ser_obex_opener_gone(APTR opener);         /* releases the claim if opener owns it */
+APTR  ser_obex_owner(void);                      /* NULL = OPP not claimed */
+UBYTE ser_service_of_channel(UBYTE server_channel);  /* 3 -> OPP, else SPP */
+UBYTE ser_service_of_uuid(UWORD uuid16);         /* 0x1105 -> OPP, else SPP */
+const struct CoreProfile *ser_profile_of(UBYTE svc);
+UBYTE ser_profb_of(UBYTE svc);                   /* BTPROFB_SPP / BTPROFB_OPP */
+UWORD ser_opp_create_sdp_record(UBYTE *buffer, UWORD size, UBYTE index, ULONG record_handle);
+BTErr ser_obex_profile_connect(const bd_addr_t addr, UBYTE addr_type, ULONG connf);
+void  ser_opp_profile_disconnect(const bd_addr_t addr, UBYTE addr_type);
+
 /* ---- ser_cmd.c: command handlers, listeners ------------------------------ */
 
 LONG  ser_cmd_open(struct IOBTReq *io);          /* BTCMD_RFCOPEN */
@@ -215,7 +244,9 @@ void  ser_cmd_abort(struct IOBTReq *io);         /* dh_Abort of every entry */
 
 void  ser_fill_status(struct SerChannel *ch, struct BTRfcParams *rp);
 
-struct IOBTReq *ser_cmd_find_listener(const bd_addr_t addr);    /* removes nothing */
+/* Listeners of our server channel server_channel (ro_Channel with
+   BTRFCF_SERVER, else 1); exact address first, then BTRFCF_ANYADDR. */
+struct IOBTReq *ser_cmd_find_listener(const bd_addr_t addr, UBYTE server_channel);  /* removes nothing */
 void  ser_cmd_listener_remove(struct IOBTReq *io);
 void  ser_cmd_listener_tick(void);               /* expires listeners past ro_Deadline */
 
