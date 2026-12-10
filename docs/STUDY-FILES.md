@@ -1,7 +1,7 @@
 # BoingTooth — file exchange: feasibility study and design proposal
 
-Date: 2026-12-10. Status: **decisions X0–X14 approved by the user (2026-12-10); F1' and F2'
-done, next F3' (headers).** **Scope of this cycle: OPP only (X14).** The FTP parts of this study
+Date: 2026-12-10. Status: **decisions X0–X14 approved by the user (2026-12-10); F1', F2' and F3'
+done, F4' (code) in progress.** **Scope of this cycle: OPP only (X14).** The FTP parts of this study
 are kept for a later cycle and are not implemented now; where this file and X14 differ, X14 wins. No code yet. Detailed designs: [design/P8-obex.md](design/P8-obex.md) and
 [design/P5-serial.md](design/P5-serial.md) §16; API in [design/INTEGRATION.md](design/INTEGRATION.md) §7.
 

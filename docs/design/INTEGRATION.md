@@ -680,5 +680,6 @@ No structure, event or error code is added or changed. `BTEV_PROFILE_UP/DOWN` an
 | X-2 | Who applies trust to OBEX connections. | P8, from `BTCMD_LISTPAIRED` (`BTDF_TRUSTED`); P5 only checks claim and listener. Pairing and encryption are still enforced below by P3's security level 2. |
 | X-3 | Claims lost at a stack STOP/START while the client stays open. | Claim is idempotent; P8 re-claims on every `BTEV_STATE` with `BTCTRL_WORKING`. |
 | X-4 | `BTCMD_DISCONNECT` with `BTPROF_SPP` closing OBEX channels. | Profile disconnects act on channels of their own service only. |
+| X-6 | `btc_open` refuses a device whose `lib_Version` is below `BOINGTOOTH_API_VERSION`; with API 2 every client built from the new header would refuse a version 1 device. | Project version 2.0.0 (`CMakeLists.txt`): `boingtooth.device` and `btserial.device` report `lib_Version` 2. |
 | X-5 | A resident server would block a plain `BoingTooth STOP` (`BTIOERR_INUSE`) and keep the stack alive. | Weak openers (P7 §15); `SERVE` opens weak and polls `GETINFO` while stopped (P8 §4.1). |
 
