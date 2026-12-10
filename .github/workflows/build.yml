@@ -13,6 +13,8 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write             # the release step on tags
     container:
       image: amigadev/crosstools:m68k-amigaos
     steps:
@@ -94,19 +96,21 @@ jobs:
         if-no-files-found: error
         retention-days: 7
 
-  release:
-    runs-on: ubuntu-latest
-    needs: build
-    if: github.ref_type == 'tag'
-    permissions:
-      contents: write
-    steps:
-    - uses: actions/download-artifact@v8
-      with:
-        pattern: BoingTooth.*
-        merge-multiple: true
-        path: ${{runner.workspace}}/uploads
+    # A tag vX.Y is released from this job, with the two archives as
+    # BoingTooth-X.Y.lha/.zip. Not through download-artifact in a second job:
+    # it unpacks the .zip artifact and the release got its loose files.
+    - name: Name the release archives
+      if: github.ref_type == 'tag'
+      shell: bash
+      run: |
+        v="${GITHUB_REF_NAME#v}"
+        cp BoingTooth.lha "BoingTooth-$v.lha"
+        cp BoingTooth.zip "BoingTooth-$v.zip"
+
     - uses: softprops/action-gh-release@v2
+      if: github.ref_type == 'tag'
       with:
-        files: "${{runner.workspace}}/uploads/**"
+        files: |
+          BoingTooth-*.lha
+          BoingTooth-*.zip
         body: "Non-commercial use only (BTstack license). Includes the Cypress firmware files (Cypress EULA)."
