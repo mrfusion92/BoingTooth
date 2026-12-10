@@ -111,8 +111,10 @@ static void fail_requester(const char *text)
 }
 
 /* PUBSCREEN from the shell template or from the icon's tooltypes. */
-static void public_screen_name(struct WBStartup *wb, char *out, ULONG size)
+static BOOL public_screen_name(struct WBStartup *wb, char *out, ULONG size)
 {
+    BOOL files = FALSE;
+
     out[0] = 0;
     if (wb) {
         if (wb->sm_NumArgs > 0 && wb->sm_ArgList[0].wa_Name) {
@@ -124,21 +126,25 @@ static void public_screen_name(struct WBStartup *wb, char *out, ULONG size)
 
                 if (v)
                     strncpy(out, (const char *)v, size - 1);
+                if (FindToolType(dobj->do_ToolTypes, "FILES"))
+                    files = TRUE;
                 FreeDiskObject(dobj);
             }
             CurrentDir(old);
         }
     } else {
-        LONG a[1] = { 0 };
-        struct RDArgs *rda = ReadArgs("PUBSCREEN/K", a, NULL);
+        LONG a[2] = { 0, 0 };
+        struct RDArgs *rda = ReadArgs("PUBSCREEN/K,FILES/S", a, NULL);
 
         if (rda) {
             if (a[0])
                 strncpy(out, (const char *)a[0], size - 1);
+            files = a[1] != 0;
             FreeArgs(rda);
         }
     }
     out[size - 1] = 0;
+    return files;
 }
 
 static void on_tick(void)
@@ -146,6 +152,7 @@ static void on_tick(void)
     static UWORD ticks;
 
     pd_handle_idcmp();                  /* answer timeout of a pairing dialog */
+    ow_tick();
     if (++ticks % 2 == 0)
         gui_refresh_status();
 }
@@ -153,6 +160,7 @@ static void on_tick(void)
 LONG app_main(struct WBStartup *wb)
 {
     char pubname[64];
+    BOOL files;
     ULONG sigs, got;
     LONG rc = RETURN_FAIL;
 
@@ -166,11 +174,16 @@ LONG app_main(struct WBStartup *wb)
         return RETURN_FAIL;
     }
 
-    public_screen_name(wb, pubname, sizeof(pubname));
+    files = public_screen_name(wb, pubname, sizeof(pubname));
+    if (!ow_port_init(files)) {         /* another copy runs and has been told */
+        close_libs();
+        return RETURN_OK;
+    }
     prefs.ps_Screen = LockPubScreen(pubname[0] ? (STRPTR)pubname : NULL);
     if (!prefs.ps_Screen)
         prefs.ps_Screen = LockPubScreen(NULL);
     if (!prefs.ps_Screen) {
+        ow_port_exit();
         close_libs();
         return RETURN_FAIL;
     }
@@ -200,6 +213,8 @@ LONG app_main(struct WBStartup *wb)
         goto out;
     }
     prefs.ps_Start = prefs.ps_Cfg;
+    obp_load(&prefs.ps_Obx, FALSE, NULL);
+    prefs.ps_ObxStart = prefs.ps_Obx;
     bio_getinfo(&prefs.ps_Info);
     bio_list();
     prefs.ps_Running = TRUE;
@@ -210,9 +225,12 @@ LONG app_main(struct WBStartup *wb)
     }
     gui_refresh_status();
     gui_refresh_list();
+    if (files)
+        ow_open();
 
     while (prefs.ps_Running) {
         sigs = gui_sigmask() | bio_sigmask() | pd_sigmask() | dw_sigmask() | sw_sigmask() |
+               ow_sigmask() | ow_port_sigmask() |
                (1UL << timer_port->mp_SigBit) | SIGBREAKF_CTRL_C;
         got = Wait(sigs);
         if (got & SIGBREAKF_CTRL_C)
@@ -228,6 +246,8 @@ LONG app_main(struct WBStartup *wb)
         pd_handle_idcmp();
         dw_handle_idcmp();
         sw_handle_idcmp();
+        ow_handle_idcmp();
+        ow_port_handle();
         gui_handle_idcmp();
     }
     rc = RETURN_OK;
@@ -236,6 +256,7 @@ out:
     pd_close();
     dw_close();
     sw_close();
+    ow_close();
     gui_close();
     bio_close();
     timer_exit();
@@ -243,6 +264,7 @@ out:
     if (prefs.ps_VisualInfo)
         FreeVisualInfo(prefs.ps_VisualInfo);
     UnlockPubScreen(NULL, prefs.ps_Screen);
+    ow_port_exit();
     close_libs();
     return rc;
 }

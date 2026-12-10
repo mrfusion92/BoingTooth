@@ -11,7 +11,7 @@ set(OBX_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/obx_loop.c  ${CMAKE_CURRENT_LIST_DIR}/obx_session.c
     ${CMAKE_CURRENT_LIST_DIR}/obx_opp.c   ${CMAKE_CURRENT_LIST_DIR}/obx_names.c
     ${CMAKE_CURRENT_LIST_DIR}/obx_fs.c    ${CMAKE_CURRENT_LIST_DIR}/obx_ui.c
-    ${CMAKE_CURRENT_LIST_DIR}/obx_wb.c    ${CMAKE_CURRENT_LIST_DIR}/obx_prefs.c)
+    ${CMAKE_CURRENT_LIST_DIR}/obx_wb.c    ${CMAKE_CURRENT_LIST_DIR}/../tools/obxprefs.c)
 set(OBX_BTSTACK_SOURCES               # compiled, never modified
     ${BTSTACK_DIR}/src/classic/obex_parser.c
     ${BTSTACK_DIR}/src/classic/obex_message_builder.c

@@ -14,10 +14,12 @@
 #include <devices/boingtooth.h>
 
 #include "btclient.h"
+#include "obxprefs.h"
 
 /*
  * Shared declarations of the preferences program SYS:Prefs/BoingTooth
- * (main.c, layout.c, gui.c, devlist.c, btio.c, pairdlg.c, devwin.c, setwin.c).
+ * (main.c, layout.c, gui.c, devlist.c, btio.c, pairdlg.c, devwin.c, setwin.c,
+ * obxwin.c).
  * GadTools, font sensitive, AmigaOS 3.1 (V39 libraries).
  */
 
@@ -31,6 +33,8 @@ struct PrefsState {
     struct BTConfig  ps_Cfg;            /* working settings, edited by setwin */
     struct BTConfig  ps_Start;          /* settings at program start (Restore) */
     struct BTInfo    ps_Info;           /* last GETINFO                       */
+    struct ObxPrefs  ps_Obx;            /* file exchange settings, edited by obxwin (P7 16) */
+    struct ObxPrefs  ps_ObxStart;       /* the same at program start (Restore) */
     BOOL             ps_Running;        /* FALSE: leave the main loop         */
     BOOL             ps_Save;           /* Save/Use pressed, settings go out  */
     BOOL             ps_Dirty;          /* ps_Cfg differs from ps_Start       */
@@ -172,5 +176,24 @@ void   sw_handle_idcmp(void);
 void   sw_close(void);
 BOOL   sw_is_open(void);
 ULONG  sw_sigmask(void);
+
+/* ---- obxwin.c: file exchange window, Send files, single instance (P7 16) -- */
+
+BOOL   ow_open(void);                   /* edits a copy of prefs.ps_Obx       */
+void   ow_handle_idcmp(void);
+void   ow_close(void);
+BOOL   ow_is_open(void);
+ULONG  ow_sigmask(void);
+void   ow_refresh(void);                /* show prefs.ps_Obx again (Edit menu) */
+void   ow_tick(void);                   /* server status, from main.c's timer */
+void   ow_send_files(const struct DLEntry *e);
+
+/* Public port OBP_PREFS_PORT_NAME. ow_port_init: FALSE when another copy
+   runs; then it has been sent OBX_MSG_OPENFILES (files TRUE) or
+   OBX_MSG_FRONT, and this copy exits. */
+BOOL   ow_port_init(BOOL files);
+void   ow_port_exit(void);              /* removes, drains and deletes it     */
+ULONG  ow_port_sigmask(void);
+void   ow_port_handle(void);            /* OPENFILES / FRONT                  */
 
 #endif /* BT_PREFS_H */

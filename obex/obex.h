@@ -31,13 +31,13 @@
 #include "classic/obex_message_builder.h"
 
 #include "btclient.h"
+#include "obxprefs.h"                /* settings file and messages (shared with the preferences) */
 #include "errors.h"                 /* BTErr, BT_OK, BTERR_* (src/common) */
 
 /* ---------------------------------------------------------------------- */
 /* Constants                                                                */
 /* ---------------------------------------------------------------------- */
 
-#define OBX_PORT_NAME       "BTObex"        /* public port, single instance  */
 #define OBX_PROGNAME        "BTObex"
 
 #define OBX_MAX_PACKET      16384   /* offered in CONNECT; we never send more than min(ours, peer_max) */
@@ -75,9 +75,6 @@
 
 #define OBX_UUID16_OPP      0x1105
 
-#define OBX_PREFS_ENV       "ENV:BoingTooth/BTObex.prefs"
-#define OBX_PREFS_ENVARC    "ENVARC:BoingTooth/BTObex.prefs"
-#define OBX_INBOX_DEFAULT   "SYS:BTInbox"
 
 /* Default names for objects pushed without a Name (P8 7.1) */
 #define OBX_DEFNAME_VCARD   "contact.vcf"
@@ -305,38 +302,9 @@ struct ObxJob {
     struct ObxSession *s;          /* NULL until connected / after the end   */
 };
 
-/* ---------------------------------------------------------------------- */
-/* Settings (obx_prefs.c, P8 10)                                            */
-/* ---------------------------------------------------------------------- */
-
-#define OBX_ACC_TRUSTED  0         /* default: trusted devices without asking */
-#define OBX_ACC_ASK      1
-#define OBX_ACC_ALL      2
-#define OBX_ACC_NEVER    3
-
-struct ObxPrefs {
-    char  inbox[OBX_PATH_MAX];     /* INBOX, default "SYS:BTInbox"           */
-    UBYTE accept;                  /* ACCEPT: OBX_ACC_*                      */
-    UBYTE appicon;                 /* APPICON: 1 (default)                   */
-    UBYTE progress;                /* PROGRESS: 0 = only asked/started transfers (default), 1 = always */
-    UBYTE pad;
-    ULONG maxsize;                 /* MAXSIZE in bytes, 0 = no limit (default) */
-    char  logfile[OBX_PATH_MAX];   /* LOGFILE, "" = none                     */
-};
-
-/* ---------------------------------------------------------------------- */
-/* Messages on the public port (single instance, P8 12)                     */
-/* ---------------------------------------------------------------------- */
-
-#define OBX_MSG_QUIT      1        /* BTObex STOP                            */
-#define OBX_MSG_SETTINGS  2        /* BTObex SETTINGS: the server opens its window */
-#define OBX_MSG_RELOAD    3        /* settings written by another process    */
-
-struct ObxMsg {
-    struct Message msg;
-    ULONG  cmd;                    /* OBX_MSG_*                              */
-    LONG   result;                 /* filled by the server                   */
-};
+/* Settings: struct ObxPrefs and OBX_ACC_* come from tools/obxprefs.h (X15).
+   Messages on the public port: struct ObxMsg, OBX_MSG_QUIT, OBX_MSG_RELOAD
+   and OBX_MSG_SEND, also from tools/obxprefs.h. */
 
 /* ---------------------------------------------------------------------- */
 /* User interface (obx_ui.c, obx_wb.c, P8 11)                               */
@@ -410,7 +378,6 @@ struct ObxGlobals {
     struct ObxSession *ask_s;      /* session waiting for the answer         */
     struct ObxTimer  ask_t;        /* OBX_ASK_S                              */
     struct ObxProgress *progress;  /* open progress windows                  */
-    struct Window   *prefs_win;    /* settings window, NULL when closed      */
     struct Window   *chooser_win;  /* device chooser, NULL when closed       */
     struct MsgPort  *appport;      /* AppIcon / AppMenuItem messages         */
     struct AppIcon  *appicon;
@@ -445,8 +412,10 @@ LONG  app_main(struct WBStartup *wb);
 void  obx_say(const char *fmt, ...);
 void  obx_log(const char *fmt, ...);
 void  obx_sprintf(char *buf, ULONG size, const char *fmt, ...);
-/* Handles one message from the public port (SERVE). */
+/* Handles one message from the public port (SERVE) and replies it. */
 void  obx_pub_message(struct ObxMsg *m);
+/* OBX_MSG_RELOAD: reads the settings again and applies them (P8 20). */
+void  obx_settings_reload(void);
 
 /* ---------------------------------------------------------------------- */
 /* obx_dev.c (P8 4)                                                         */
@@ -606,17 +575,5 @@ void  obx_wb_handle(void);                           /* AppMessages */
 void  obx_wb_message(struct AppMessage *am);
 void  obx_wb_refresh(void);                          /* AppIcon on/off after settings */
 BOOL  obx_wb_queue(struct ObxJob *job);              /* FALSE: queue full */
-
-/* ---------------------------------------------------------------------- */
-/* obx_prefs.c (P8 10)                                                      */
-/* ---------------------------------------------------------------------- */
-
-void  obx_prefs_defaults(struct ObxPrefs *p);
-BOOL  obx_prefs_load(struct ObxPrefs *p);
-BOOL  obx_prefs_save(const struct ObxPrefs *p, BOOL envarc);
-BOOL  obx_prefs_window(void);                        /* opens (or brings to front) */
-void  obx_prefs_window_close(void);
-void  obx_prefs_handle(struct IntuiMessage *im);     /* from obx_ui_handle */
-void  obx_prefs_applied(void);                       /* SERVE: apply at once */
 
 #endif /* BT_OBEX_H */

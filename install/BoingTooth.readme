@@ -60,6 +60,9 @@ Use
 ---
 SYS:Prefs/BoingTooth: Search, select a device, Pair. Settings... has the global
 options; "Ctrl+Alt+Del reboots" is set per keyboard in its device settings.
+File exchange... has the settings for receiving files (inbox, who may send,
+maximum size) and starts or stops it; Send files... sends files to the
+selected device.
 
 C:BoingTooth:
     BoingTooth START [WAIT] [TIMEOUT=n] [QUIET] [BAUD=n] [FIRMWARE=file] [SNOOP]
@@ -77,7 +80,8 @@ C:BTObex:
     BTObex SETTINGS
 SERVE receives files (trusted devices without asking, others with a
 requester) and never keeps Bluetooth running. SEND sends files to a paired
-device (name, alias or address). SETTINGS: inbox, who may send, maximum size.
+device (name, alias or address). SETTINGS opens the preferences at the File
+exchange window.
 SERVE needs a 16 KB stack.
 
 Serial units are set in ENVARC:BoingTooth/btserial.config (sample: btserial.config).

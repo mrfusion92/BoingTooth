@@ -64,7 +64,9 @@ Bluetooth devices work once `S:User-Startup` has run, not in the early startup m
 that appears asks for a confirmation, a code or a PIN depending on the device. Paired devices
 reconnect by themselves. Device... sets an alias, the gamepad slot and the mouse options.
 Settings... has the global options, for example "Ctrl+Alt+Del reboots" (Ctrl + Alt + Del
-reboots the Amiga; switch it off there). Save keeps the settings in `ENVARC:`, Use only until
+reboots the Amiga; switch it off there). File exchange... sets where received files go, who
+may send them and the maximum size, and starts or stops receiving; Send files... sends files
+to the selected device. Save keeps the settings in `ENVARC:`, Use only until
 the next reboot.
 
 **`C:BoingTooth`**:
@@ -88,15 +90,16 @@ paired devices.
     BTObex STOP
     BTObex SETTINGS
 
-`SERVE` receives files: phones and computers find "BoingTooth Object Push" and their "Send via
+`C:BTObex` is the program that runs in the background for the file exchange; its settings
+are in the preferences (File exchange...). `SERVE` receives files: phones and computers find "BoingTooth Object Push" and their "Send via
 Bluetooth" puts the file in the inbox. Files from devices marked as trusted are accepted
 without asking, others show a requester (the setting "Accept files from" changes this).
 `SERVE` follows Bluetooth by itself: it waits while Bluetooth is stopped and never keeps it
 running, so `BoingTooth STOP` still stops it. On Workbench it adds a "Bluetooth" AppIcon
 (drop files on it to send them) and two Tools menu items. `SEND` sends files to a paired
 device (`TO` is its name, alias, the start of one, or its address). `SETTINGS` (or a
-double-click on the AppIcon or on `C:BTObex`) opens the settings: inbox, who may send files,
-maximum size, AppIcon, progress windows. The settings are in `ENVARC:BoingTooth/BTObex.prefs`.
+double-click on the AppIcon) opens the preferences at the File exchange window. The settings
+are in `ENVARC:BoingTooth/BTObex.prefs`.
 `SERVE` needs a 16 KB stack. Return codes as for `C:BoingTooth`.
 
 **Serial:** `btserial.device` units are configured in `ENVARC:BoingTooth/btserial.config`;

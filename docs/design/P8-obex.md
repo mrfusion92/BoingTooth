@@ -572,6 +572,32 @@ Listed in [../TESTPLAN.md](../TESTPLAN.md) test 12; this package adds:
 4. Character set: Latin-1 only (§9.1).
 5. Stack 16 KB, memory per session ≈ 29 KB (§3).
 
+## 20. Changes by X15: settings and sending in the preferences
+
+Approved 2026-12-10 ([../STUDY-FILES.md](../STUDY-FILES.md), X15; preferences side:
+[P7-device-tools.md](P7-device-tools.md) §16). Binding over §2, §10, §11 and §12 where they differ.
+
+- **Files:** `obex/obx_prefs.c` is removed. The settings file code moves to the shared
+  `tools/obxprefs.c` (`obp_*`, P7 §16.2), the settings window to `prefs/obxwin.c`.
+  `obex/sources.cmake` lists `../tools/obxprefs.c` instead of `obx_prefs.c`.
+- **`obex.h`:** `struct ObxPrefs`, `OBX_ACC_*`, `struct ObxMsg`, `OBX_MSG_*`, `OBX_PORT_NAME`,
+  `OBX_PREFS_ENV`, `OBX_PREFS_ENVARC` and `OBX_INBOX_DEFAULT` come from `tools/obxprefs.h`
+  (included by `obex.h`); `OBX_MSG_SETTINGS` and the `obx_prefs_*` prototypes go;
+  `obx_g.prefs_win` goes. New: `void obx_settings_reload(void)` (obx_main.c).
+- **Settings in BTObex** are read only: `obp_load(&obx_g.prefs, FALSE, bad)` at start (`bad`
+  prints the §10 warning) and on `OBX_MSG_RELOAD` through `obx_settings_reload()`: load, reopen
+  `LOGFILE` if it changed, `obx_fs_check_inbox()`, `obx_dev_apply_prefs()`, `obx_wb_refresh()`.
+  `SERVE INBOX=` still overrides the inbox for the run.
+- **Opening the settings:** `BTObex SETTINGS`, a Workbench start of `C:BTObex`, the AppIcon
+  double-click and the Tools menu item "Bluetooth file exchange..." call `obp_prefs_open()`
+  (P7 §16.2). `SETTINGS` needs no server and returns 0 (10 if the preferences cannot be started).
+- **`OBX_MSG_SEND`** (`obx_pub_message`): copies `files` (and the address and name) into a new
+  `OBX_UI_WB` job and queues it with `obx_wb_queue()`; result `OBX_R_STOPPED` when
+  `!obx_g.running`, `OBX_R_BUSY` when the queue is full, `OBX_R_NOMEM`; replied at once. The
+  queue, progress windows and error requesters work without `workbench.library`
+  (`obx_wb_queue` does not need the AppIcon).
+- **`OBX_MSG_QUIT`** and **`OBX_MSG_RELOAD`** unchanged; `STOP` uses `obp_server_cmd()`.
+
 ---
 
 ## Appendix A — FTP (designed, deferred by X14, not implemented)

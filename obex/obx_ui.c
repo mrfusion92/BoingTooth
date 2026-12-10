@@ -16,7 +16,6 @@
  *  - obx_progress_done() hands the progress object to the UI: after it the
  *    pointer must not be used (the window closes itself, 1 s after success
  *    or when the user presses Close; without a window it is freed at once).
- *  - obx_prefs_handle() gets a COPY of the IntuiMessage: it must not reply.
  *  - File lists (char **) are AllocVec'ed arrays of AllocVec'ed strings.
  */
 
@@ -1040,8 +1039,6 @@ void obx_ui_exit(void)
     while (obx_g.progress)
         obx_progress_close(obx_g.progress);
     obx_chooser_close();
-    if (obx_g.prefs_win)
-        obx_prefs_window_close();
     if (obx_g.idcmp) {
         struct Message *m;
 
@@ -1076,10 +1073,6 @@ static void ui_dispatch(const struct IntuiMessage *im)
         return;
     if (w == obx_g.chooser_win) {
         ch_event(im);
-        return;
-    }
-    if (w == obx_g.prefs_win) {
-        obx_prefs_handle((struct IntuiMessage *)im);
         return;
     }
     for (p = obx_g.progress; p; p = p->next)

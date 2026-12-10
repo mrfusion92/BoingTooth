@@ -8,11 +8,12 @@
  *   BTObex SERVE [INBOX=dir]        receive files, AppIcon, until STOP / Ctrl-C
  *   BTObex STOP                     ask the running SERVE to quit
  *   BTObex SEND TO=device FILES=..  push files to a device
- *   BTObex SETTINGS                 settings window
+ *   BTObex SETTINGS                 open the BoingTooth preferences at File exchange
  *
  * Return codes: 0 ok, 5 nothing to do / refused / skipped / not running,
  * 10 failure (connection, device, file), 20 bad arguments or no device.
- * Started from Workbench (double-click) it is SETTINGS.
+ * Started from Workbench (double-click) it is SETTINGS. The settings window is
+ * in SYS:Prefs/BoingTooth (P7 section 16); this program only reads the file.
  *
  * This file holds the program flows, the global state, the library bases and
  * the console / log output. The device side is obx_dev.c, the event loop
@@ -246,7 +247,7 @@ void obx_say(const char *fmt, ...)
 static char logname[OBX_PATH_MAX];      /* file obx_g.logfh was opened for */
 
 /* Keeps obx_g.logfh in step with the LOGFILE setting (it may change at any
-   time through the settings window). */
+   time through the preferences). */
 static void log_sync(void)
 {
     const char *want = obx_g.prefs.logfile;
@@ -320,6 +321,22 @@ void obx_log(const char *fmt, ...)
     }
 }
 
+/* Warning for a bad value in the settings file (obp_load callback). */
+static void bad_value(const char *key, const char *val)
+{
+    obx_say("BTObex: bad value '%s' for %s in the settings file, using the default\n", val, key);
+}
+
+/* OBX_MSG_RELOAD (P8 section 20): the preferences wrote the settings file. */
+void obx_settings_reload(void)
+{
+    obp_load(&obx_g.prefs, FALSE, bad_value);
+    log_sync();
+    obx_fs_check_inbox();
+    obx_dev_apply_prefs();
+    obx_wb_refresh();
+}
+
 /* ---------------------------------------------------------------------- */
 /* Public port (single instance)                                            */
 /* ---------------------------------------------------------------------- */
@@ -358,12 +375,59 @@ static void pubport_remove(void)
     Forbid();
     RemPort(obx_g.pubport);
     while ((m = (struct ObxMsg *)GetMsg(obx_g.pubport)) != NULL) {
-        m->result = OBX_RC_WARN;
+        m->result = OBX_R_STOPPED;
         ReplyMsg(&m->msg);
     }
     Permit();
     DeleteMsgPort(obx_g.pubport);
     obx_g.pubport = NULL;
+}
+
+/* OBX_MSG_SEND: copies the files into a Workbench job and queues it. The
+   sender frees its list after the reply, so nothing of it is kept. */
+static LONG pub_send(struct ObxMsg *m)
+{
+    char **list, **src;
+    struct ObxJob *job;
+    ULONG n = 0, i;
+    char peer[OBX_PEER_MAX];
+
+    if (!obx_g.running)
+        return OBX_R_STOPPED;
+    src = m->files;
+    if (!src || !src[0])
+        return OBX_R_OK;                       /* nothing to send */
+    while (src[n])
+        n++;
+    list = (char **)AllocVec((n + 1) * sizeof(char *), MEMF_PUBLIC | MEMF_CLEAR);
+    if (!list)
+        return OBX_R_NOMEM;
+    for (i = 0; i < n; i++) {
+        list[i] = (char *)AllocVec((ULONG)strlen(src[i]) + 1, MEMF_PUBLIC);
+        if (!list[i]) {
+            while (i--)
+                FreeVec(list[i]);
+            FreeVec(list);
+            return OBX_R_NOMEM;
+        }
+        strcpy(list[i], src[i]);
+    }
+    strncpy(peer, m->peer, sizeof(peer) - 1);
+    peer[sizeof(peer) - 1] = 0;
+    if (!peer[0])
+        obx_dev_peer_name(m->addr, peer, sizeof(peer));
+    job = obx_job_new(OBX_UI_WB, m->addr, peer, list);
+    if (!job) {
+        for (i = 0; i < n; i++)
+            FreeVec(list[i]);
+        FreeVec(list);
+        return OBX_R_NOMEM;
+    }
+    if (!obx_wb_queue(job)) {
+        obx_job_free(job);                     /* frees the list too */
+        return OBX_R_BUSY;
+    }
+    return OBX_R_OK;
 }
 
 /* SERVE side: one message from the public port; answers it. */
@@ -372,108 +436,20 @@ void obx_pub_message(struct ObxMsg *m)
     switch (m->cmd) {
     case OBX_MSG_QUIT:
         obx_g.quit = 1;
-        m->result = OBX_RC_OK;
-        break;
-    case OBX_MSG_SETTINGS:
-        m->result = obx_prefs_window() ? OBX_RC_OK : OBX_RC_ERROR;
+        m->result = OBX_R_OK;
         break;
     case OBX_MSG_RELOAD:
-        obx_prefs_load(&obx_g.prefs);
-        obx_fs_check_inbox();
-        obx_prefs_applied();
-        m->result = OBX_RC_OK;
+        obx_settings_reload();
+        m->result = OBX_R_OK;
+        break;
+    case OBX_MSG_SEND:
+        m->result = pub_send(m);
         break;
     default:
-        m->result = OBX_RC_FAIL;
+        m->result = OBX_R_OK;
         break;
     }
     ReplyMsg(&m->msg);
-}
-
-/* Sends cmd to the running server and waits for its answer (OBX_STOP_WAIT_S).
-   *found = FALSE when there is no server. Returns the result code. */
-static LONG pub_call(ULONG cmd, BOOL *found)
-{
-    struct MsgPort *reply, *port;
-    struct ObxMsg *m;
-    BOOL replied = FALSE, safe = FALSE;
-    LONG rc;
-    UWORD i;
-
-    *found = FALSE;
-    reply = CreateMsgPort();
-    m = (struct ObxMsg *)AllocVec(sizeof(struct ObxMsg), MEMF_PUBLIC | MEMF_CLEAR);
-    if (!reply || !m) {
-        if (m)
-            FreeVec(m);
-        if (reply)
-            DeleteMsgPort(reply);
-        obx_say("BTObex: out of memory\n");
-        return OBX_RC_ERROR;
-    }
-    m->msg.mn_Node.ln_Type = NT_MESSAGE;
-    m->msg.mn_Length = sizeof(struct ObxMsg);
-    m->msg.mn_ReplyPort = reply;
-    m->cmd = cmd;
-    m->result = OBX_RC_ERROR;
-
-    Forbid();
-    port = FindPort((CONST_STRPTR)OBX_PORT_NAME);
-    if (port)
-        PutMsg(port, &m->msg);
-    Permit();
-    if (!port) {
-        FreeVec(m);
-        DeleteMsgPort(reply);
-        return OBX_RC_OK;
-    }
-    *found = TRUE;
-
-    for (i = 0; i < OBX_STOP_WAIT_S * 10; i++) {
-        if (GetMsg(reply)) {
-            replied = TRUE;
-            break;
-        }
-        if (SetSignal(0, 0) & SIGBREAKF_CTRL_C)
-            break;
-        Delay(5);
-    }
-    if (!replied) {
-        /* Give up. If the server has not picked the message up it is taken
-           back; if it holds it, the memory and the port are left alone and
-           the port stops signalling this task (it may reply later). */
-        Forbid();
-        if (m->msg.mn_Node.ln_Type == NT_REPLYMSG) {
-            replied = TRUE;
-        } else {
-            struct MsgPort *p = FindPort((CONST_STRPTR)OBX_PORT_NAME);
-
-            if (p) {
-                struct Node *n;
-
-                for (n = p->mp_MsgList.lh_Head; n->ln_Succ; n = n->ln_Succ) {
-                    if (n == &m->msg.mn_Node) {
-                        Remove(n);
-                        safe = TRUE;
-                        break;
-                    }
-                }
-            }
-            if (!safe)
-                reply->mp_Flags = PA_IGNORE;
-        }
-        Permit();
-    }
-    if (replied || safe) {
-        rc = replied ? m->result : OBX_RC_ERROR;
-        FreeVec(m);
-        DeleteMsgPort(reply);
-    } else {
-        rc = OBX_RC_ERROR;
-    }
-    if (!replied)
-        obx_say("BTObex: the running BTObex does not answer\n");
-    return rc;
 }
 
 /* ---------------------------------------------------------------------- */
@@ -492,7 +468,7 @@ static void close_libs(void)
     ui_libs = FALSE;
 }
 
-/* need_ui: intuition, graphics and gadtools are required (SERVE, SETTINGS),
+/* need_ui: intuition, graphics and gadtools are required (SERVE),
    and the optional workbench, icon and asl are tried. Shell sends open the
    same ones only if available. locale is always optional. */
 static BOOL open_libs(BOOL need_ui)
@@ -519,7 +495,7 @@ static BOOL common_init(BOOL need_ui)
 {
     minlist_init(&obx_g.sessions);
     minlist_init(&obx_g.jobs);
-    obx_prefs_defaults(&obx_g.prefs);
+    obp_defaults(&obx_g.prefs);
 
     if (!open_libs(need_ui))
         return FALSE;
@@ -557,48 +533,31 @@ static void common_exit(void)
 
 static LONG do_stop(LONG *args)
 {
-    BOOL found;
-    LONG rc = pub_call(OBX_MSG_QUIT, &found);
+    struct ObxMsg m;
+    LONG rc;
 
-    if (!found) {
+    memset(&m, 0, sizeof(m));
+    m.cmd = OBX_MSG_QUIT;
+    rc = obp_server_cmd(&m);
+    if (rc == OBX_R_NOSERVER) {
         obx_say("BTObex: not running\n");
         return OBX_RC_WARN;
     }
-    if (rc == OBX_RC_OK && !args[A_QUIET])
+    if (!args[A_QUIET])
         obx_say("BTObex: stopping\n");
-    return rc;
+    return OBX_RC_OK;
 }
 
 /* ---------------------------------------------------------------------- */
 /* SETTINGS                                                                 */
 /* ---------------------------------------------------------------------- */
 
-static BOOL settings_idle(void)
-{
-    return obx_g.prefs_win != NULL;
-}
-
 static LONG do_settings(void)
 {
-    BOOL found;
-    LONG rc = pub_call(OBX_MSG_SETTINGS, &found);
-
-    if (found)
-        return rc;          /* the running server opened its window */
-
-    if (!common_init(TRUE))
-        return OBX_RC_FAIL;
-    obx_prefs_load(&obx_g.prefs);
-    if (!obx_prefs_window()) {
-        obx_say("BTObex: cannot open the settings window\n");
-        rc = OBX_RC_ERROR;
-    } else {
-        rc = OBX_RC_OK;
-        obx_loop_run(0, settings_idle);
-        obx_prefs_window_close();
-    }
-    common_exit();
-    return rc;
+    if (obp_prefs_open())
+        return OBX_RC_OK;
+    obx_say("BTObex: cannot start SYS:Prefs/BoingTooth\n");
+    return OBX_RC_ERROR;
 }
 
 /* ---------------------------------------------------------------------- */
@@ -608,7 +567,7 @@ static LONG do_settings(void)
 static LONG do_serve(LONG *args)
 {
     LONG rc = OBX_RC_OK, pr;
-    BOOL wb_up = FALSE, dev_up = FALSE;
+    BOOL dev_up = FALSE;
     struct Process *me;
     ULONG stack;
     ULONG sig;
@@ -628,7 +587,7 @@ static LONG do_serve(LONG *args)
     }
 
     obx_g.serve = 1;
-    obx_prefs_load(&obx_g.prefs);
+    obp_load(&obx_g.prefs, FALSE, bad_value);
     if (args[A_INBOX]) {
         strncpy(obx_g.inbox_override, (const char *)args[A_INBOX], sizeof(obx_g.inbox_override) - 1);
         obx_g.inbox_override[sizeof(obx_g.inbox_override) - 1] = 0;
@@ -647,7 +606,7 @@ static LONG do_serve(LONG *args)
         goto out;
     }
     dev_up = TRUE;
-    wb_up = obx_wb_init() ? TRUE : FALSE;
+    obx_wb_init();                      /* optional: queue and progress work without it */
     obx_dev_apply_prefs();
 
     obx_log("BTObex serving, inbox '%s'", obx_fs_inbox());
@@ -657,8 +616,7 @@ static LONG do_serve(LONG *args)
 
 out:
     pubport_remove();
-    if (wb_up)
-        obx_wb_exit();
+    obx_wb_exit();
     if (dev_up)
         obx_dev_exit();
     if (rc == OBX_RC_OK)

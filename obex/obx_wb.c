@@ -262,13 +262,13 @@ void obx_wb_message(struct AppMessage *am)
         if (am->am_NumArgs > 0)
             send_files(am);                /* files dropped on the icon */
         else
-            obx_prefs_window();            /* double-click */
+            obp_prefs_open();              /* double-click */
         break;
     case AMTYPE_APPMENUITEM:
         if (am->am_ID == ID_APPSEND)
             send_files(am);
         else if (am->am_ID == ID_APPPREFS)
-            obx_prefs_window();
+            obp_prefs_open();
         break;
     default:
         break;

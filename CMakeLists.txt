@@ -163,7 +163,7 @@ set_target_properties(bt_cli PROPERTIES OUTPUT_NAME BoingTooth SUFFIX ""
 bt_verstring(PREFS_VER "BoingTooth Preferences")
 add_executable(bt_prefs tools/entry.S tools/startup.c tools/btclient.c prefs/main.c prefs/layout.c
                prefs/gui.c prefs/devlist.c prefs/btio.c prefs/pairdlg.c prefs/devwin.c
-               prefs/setwin.c)
+               prefs/setwin.c prefs/obxwin.c tools/obxprefs.c)
 bt_options(bt_prefs)
 target_compile_options(bt_prefs PRIVATE ${BT_WARN})
 target_compile_definitions(bt_prefs PRIVATE ${PREFS_VER_DEFINES})
