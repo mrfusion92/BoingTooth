@@ -139,7 +139,7 @@ void ser_spp_profile_disconnect(const bd_addr_t addr, UBYTE addr_type)
     for (i = 0; i < SER_MAX_CHANNELS; i++) {
         struct SerChannel *ch = &ser_g.chan[i];
 
-        if (ch->state == SER_CS_FREE || memcmp(ch->addr, addr, 6) != 0)
+        if (ch->state == SER_CS_FREE || ch->service != SER_SVC_SPP || memcmp(ch->addr, addr, 6) != 0)
             continue;
 
         switch (ch->state) {
@@ -169,7 +169,7 @@ struct SerChannel *ser_spp_find_parked(const bd_addr_t addr)
     for (i = 0; i < SER_MAX_CHANNELS; i++) {
         struct SerChannel *ch = &ser_g.chan[i];
 
-        if (ch->state == SER_CS_OPEN && ch->owner == NULL && ch->incoming &&
+        if (ch->state == SER_CS_OPEN && ch->owner == NULL && ch->incoming && ch->service == SER_SVC_SPP &&
             (addr == NULL || memcmp(ch->addr, addr, 6) == 0))
             return ch;
     }
@@ -183,7 +183,8 @@ UBYTE ser_spp_parked_count(void)
     for (i = 0; i < SER_MAX_CHANNELS; i++) {
         const struct SerChannel *ch = &ser_g.chan[i];
 
-        if ((ch->state == SER_CS_OPEN || ch->state == SER_CS_ACCEPTING) && ch->owner == NULL && ch->incoming)
+        if ((ch->state == SER_CS_OPEN || ch->state == SER_CS_ACCEPTING) && ch->owner == NULL &&
+            ch->incoming && ch->service == SER_SVC_SPP)
             n++;
     }
     return n;
@@ -194,13 +195,28 @@ void ser_spp_on_incoming(const UBYTE *packet)
     bd_addr_t addr;
     uint16_t cid = rfcomm_event_incoming_connection_get_rfcomm_cid(packet);
     uint8_t channel = rfcomm_event_incoming_connection_get_server_channel(packet);
-    struct IOBTReq *listener;
+    struct IOBTReq *listener = NULL;
     struct SerChannel *ch;
     ULONG rxbuf = SER_RXBUF_DEFAULT;
+    UBYTE svc = ser_service_of_channel(channel);
 
     rfcomm_event_incoming_connection_get_bd_addr(packet, addr);
 
-    if (!s_enabled) {
+    if (svc == SER_SVC_OPP) {
+        /* Only the claimer's listener takes it: never parked, no event, no trust
+           check here (the OBEX server applies the user's policy). */
+        if (ser_obex_owner() == NULL) {
+            BT_LOG(BTLOG_INFO, BTMOD_SER, "OPP from %s declined: not claimed", bd_addr_to_str(addr));
+            (void)rfcomm_decline_connection(cid);
+            return;
+        }
+        listener = ser_cmd_find_listener(addr, channel);
+        if (listener == NULL) {
+            BT_LOG(BTLOG_INFO, BTMOD_SER, "OPP from %s declined: no listener", bd_addr_to_str(addr));
+            (void)rfcomm_decline_connection(cid);
+            return;
+        }
+    } else if (!s_enabled) {
         BT_LOG(BTLOG_INFO, BTMOD_SER, "incoming from %s declined: service off", bd_addr_to_str(addr));
         (void)rfcomm_decline_connection(cid);
         return;
@@ -208,8 +224,9 @@ void ser_spp_on_incoming(const UBYTE *packet)
 
     /* A waiting listener takes the connection; without one only a paired and
        trusted device may leave a parked channel, a few at a time. */
-    listener = ser_cmd_find_listener(addr);
-    if (listener == NULL &&
+    if (svc == SER_SVC_SPP)
+        listener = ser_cmd_find_listener(addr, channel);
+    if (svc == SER_SVC_SPP && listener == NULL &&
         (ser_spp_parked_count() >= SER_MAX_PARKED ||
          !core_profile_accept(&ser_spp_profile, addr, BD_ADDR_TYPE_ACL))) {
         BT_LOG(BTLOG_INFO, BTMOD_SER, "incoming from %s declined", bd_addr_to_str(addr));
@@ -250,6 +267,7 @@ void ser_spp_on_incoming(const UBYTE *packet)
     memcpy(ch->addr, addr, 6);
     ch->server_channel = channel;
     ch->incoming = 1;
+    ch->service = svc;
     ch->rfcomm_cid = cid;
     ch->state = SER_CS_ACCEPTING;
     if (listener != NULL) {

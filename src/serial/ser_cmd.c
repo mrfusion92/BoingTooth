@@ -85,7 +85,13 @@ void ser_fill_status(struct SerChannel *ch, struct BTRfcParams *rp)
 
 /* ---- listeners ------------------------------------------------------------- */
 
-struct IOBTReq *ser_cmd_find_listener(const bd_addr_t addr)
+/* The server channel a listener waits on: ro_Channel with BTRFCF_SERVER, else 1. */
+static UBYTE ser_listener_channel(const struct BTRfcOpen *ro)
+{
+    return (ro->ro_Flags & BTRFCF_SERVER) ? ro->ro_Channel : SER_SPP_SERVER_CHANNEL;
+}
+
+struct IOBTReq *ser_cmd_find_listener(const bd_addr_t addr, UBYTE server_channel)
 {
     struct IOBTReq *io;
 
@@ -93,13 +99,14 @@ struct IOBTReq *ser_cmd_find_listener(const bd_addr_t addr)
     for (io = LIST_FIRST(&ser_g.listeners); io != NULL; io = NODE_NEXT(io)) {
         const struct BTRfcOpen *ro = (const struct BTRfcOpen *)RQ(io).io_Data;
 
-        if (!(ro->ro_Flags & BTRFCF_ANYADDR) && memcmp(io->iobt_Addr, addr, 6) == 0)
+        if (ser_listener_channel(ro) == server_channel && !(ro->ro_Flags & BTRFCF_ANYADDR) &&
+            memcmp(io->iobt_Addr, addr, 6) == 0)
             return io;
     }
     for (io = LIST_FIRST(&ser_g.listeners); io != NULL; io = NODE_NEXT(io)) {
         const struct BTRfcOpen *ro = (const struct BTRfcOpen *)RQ(io).io_Data;
 
-        if (ro->ro_Flags & BTRFCF_ANYADDR)
+        if (ser_listener_channel(ro) == server_channel && (ro->ro_Flags & BTRFCF_ANYADDR))
             return io;
     }
     return NULL;
@@ -173,14 +180,29 @@ static LONG ser_open_impl(struct IOBTReq *io)
     if (RQ(io).io_Length < sizeof(struct BTRfcOpen))
         return BTERR_BADLENGTH;
     if (ro->ro_Version != BTRFC_OPEN_VERSION ||
-        (ro->ro_Flags & ~(BTRFCF_LISTEN | BTRFCF_ANYADDR | BTRFCF_UUID128)) != 0)
+        (ro->ro_Flags & ~(BTRFCF_LISTEN | BTRFCF_ANYADDR | BTRFCF_UUID128 | BTRFCF_SERVER)) != 0)
         return BTERR_BADPARAM;
 
     ro->ro_Deadline = 0;
 
     if (ro->ro_Flags & BTRFCF_LISTEN) {
-        /* A channel that came in while nobody listened is handed over. */
-        ch = ser_spp_find_parked((ro->ro_Flags & BTRFCF_ANYADDR) ? NULL : io->iobt_Addr);
+        UBYTE lchan = ser_listener_channel(ro);
+
+        if (ro->ro_Flags & BTRFCF_SERVER) {
+            if (lchan != BTRFC_SERVER_SPP && lchan != BTRFC_SERVER_OPP)
+                return BTERR_BADPARAM;
+            if (lchan == BTRFC_SERVER_OPP) {
+                if (ser_obex_owner() == NULL)
+                    return BTERR_NOTREADY;
+                if (ser_obex_owner() != dev_opener(io))
+                    return BTERR_INUSE;
+            }
+        }
+
+        /* A channel that came in while nobody listened is handed over (SPP only). */
+        ch = (lchan == SER_SPP_SERVER_CHANNEL)
+                 ? ser_spp_find_parked((ro->ro_Flags & BTRFCF_ANYADDR) ? NULL : io->iobt_Addr)
+                 : NULL;
         if (ch != NULL) {
             ch->owner = dev_opener(io);
             ch->open_req = io;
@@ -229,6 +251,7 @@ static LONG ser_open_impl(struct IOBTReq *io)
         ch->use_uuid128 = 1;
         memcpy(ch->uuid128, ro->ro_Uuid128, sizeof(ch->uuid128));
     }
+    ch->service = ch->use_uuid128 ? SER_SVC_SPP : ser_service_of_uuid(ch->uuid16);
     ch->owner = dev_opener(io);
     ch->open_req = io;
     ch->incoming = 0;
@@ -568,6 +591,7 @@ const struct DevHandler ser_dev_handlers[] = {
     { BTCMD_RFCOPEN,      DHF_READY, ser_cmd_open,      ser_cmd_abort },
     { BTCMD_RFCCLOSE,     DHF_READY, ser_cmd_close,     ser_cmd_abort },
     { BTCMD_RFCSETPARAMS, DHF_READY, ser_cmd_setparams, ser_cmd_abort },
+    { BTCMD_RFCSERVICE,   DHF_READY, ser_cmd_service,   NULL },
     { CMD_READ,           DHF_READY, ser_cmd_read,      ser_cmd_abort },
     { CMD_WRITE,          DHF_READY, ser_cmd_write,     ser_cmd_abort },
     { 0, 0, NULL, NULL }

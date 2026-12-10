@@ -6,6 +6,7 @@
 set(SER_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/ser_channel.c
     ${CMAKE_CURRENT_LIST_DIR}/ser_spp.c
+    ${CMAKE_CURRENT_LIST_DIR}/ser_obex.c
     ${CMAKE_CURRENT_LIST_DIR}/ser_cmd.c
     ${CMAKE_CURRENT_LIST_DIR}/ser_ring.c
 )

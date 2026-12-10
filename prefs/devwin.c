@@ -100,12 +100,12 @@ void dw_close(void)
 
 static void profiles_text(UWORD p, char *out, ULONG size)
 {
-    static const char *const names[] = { "HID", "HOGP", "SPP", "A2DP", "AVRCP", "HFP", "BAS" };
+    static const char *const names[] = { "HID", "HOGP", "SPP", "A2DP", "AVRCP", "HFP", "BAS", "OPP" };
     ULONG n = 0;
     int i;
 
     out[0] = 0;
-    for (i = 0; i < 7; i++) {
+    for (i = 0; i < 8; i++) {
         if (p & (1U << i))
             n += (ULONG)snprintf(out + n, size - n, "%s%s", n ? " " : "", names[i]);
     }

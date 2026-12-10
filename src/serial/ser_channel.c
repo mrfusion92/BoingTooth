@@ -303,10 +303,11 @@ static void ser_report(const struct SerChannel *ch, UBYTE pstate, BTErr err)
     for (i = 0; i < SER_MAX_CHANNELS; i++) {
         const struct SerChannel *o = &ser_g.chan[i];
 
-        if (o != ch && ser_state_is_up(o->state) && memcmp(o->addr, ch->addr, 6) == 0)
+        if (o != ch && o->service == ch->service && ser_state_is_up(o->state) &&
+            memcmp(o->addr, ch->addr, 6) == 0)
             return;
     }
-    core_profile_state(&ser_spp_profile, ch->addr, BD_ADDR_TYPE_ACL, pstate, err);
+    core_profile_state(ser_profile_of(ch->service), ch->addr, BD_ADDR_TYPE_ACL, pstate, err);
 }
 
 void ser_post_state(const struct SerChannel *ch, UBYTE state, BTErr reason)
@@ -315,7 +316,7 @@ void ser_post_state(const struct SerChannel *ch, UBYTE state, BTErr reason)
 
     dev_event_init(&ev, BTEV_RFC_STATE);
     dev_event_addr(&ev, ch->addr, BTADDR_CLASSIC);
-    ev.be_Profile = BTPROFB_SPP;
+    ev.be_Profile = ser_profb_of(ch->service);
     if (ch->owner != NULL)
         ev.be_Handle = ch->handle;      /* handles are private to the owner */
     ev.be_Status = err_to_ioerr(reason);
@@ -448,8 +449,8 @@ void ser_on_opened(const uint8_t *packet)
     ser_report(ch, CORE_PSTATE_CONNECTED, BT_OK);
 
     /* A listener may have appeared while the incoming channel was setting up. */
-    if (ch->owner == NULL && ch->incoming) {
-        l = ser_cmd_find_listener(ch->addr);
+    if (ch->owner == NULL && ch->incoming && ch->service == SER_SVC_SPP) {
+        l = ser_cmd_find_listener(ch->addr, SER_SPP_SERVER_CHANNEL);
         if (l != NULL) {
             ser_cmd_listener_remove(l);
             ch->owner = dev_opener(l);
@@ -857,6 +858,7 @@ void ser_packet_handler(uint8_t type, uint16_t channel, uint8_t *packet, uint16_
 
 BTErr ser_init(void)
 {
+    BTErr err;
     UBYTE i;
 
     memset(&ser_g, 0, sizeof(ser_g));
@@ -865,7 +867,14 @@ BTErr ser_init(void)
     for (i = 0; i < SER_MAX_CHANNELS; i++)
         ser_g.chan[i].slot = i;
 
-    return ser_spp_init();
+    err = ser_spp_init();
+    if (err != BT_OK)
+        return err;
+
+    err = ser_obex_init();
+    if (err != BT_OK)
+        ser_spp_shutdown();
+    return err;
 }
 
 void ser_shutdown(void)
@@ -891,6 +900,7 @@ void ser_shutdown(void)
         ser_chan_free(ch);
     }
 
+    ser_obex_shutdown();
     ser_spp_shutdown();
 }
 
@@ -898,6 +908,8 @@ void ser_opener_gone(APTR opener)
 {
     struct IOBTReq *io, *next;
     UBYTE i;
+
+    ser_obex_opener_gone(opener);
 
     for (io = LIST_FIRST(&ser_g.listeners); io != NULL; io = next) {
         next = NODE_NEXT(io);

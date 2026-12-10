@@ -268,7 +268,7 @@ static void dev_task_entry(void)
             }
             dispatch_fail_all(BTERR_STOPPED);
             Forbid();
-            if (db->db_Restart && !IsListEmpty(&db->db_Openers)) {
+            if (db->db_Restart && db->db_Strong > 0) {
                 db->db_Restart = 0;
                 db->db_RunState = BTRUN_STARTING;
                 Permit();

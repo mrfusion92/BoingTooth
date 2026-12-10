@@ -351,7 +351,7 @@ void dispatch_port(void)
             BOOL busy;
 
             Forbid();
-            busy = !IsListEmpty(&db->db_Openers) || db->db_Resident;
+            busy = db->db_Strong > 0 || db->db_Resident;
             Permit();
             if (busy || db->db_RunState == BTRUN_STOPPING)
                 ReplyMsg(&io->iobt_Req.io_Message);

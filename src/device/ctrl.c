@@ -402,6 +402,8 @@ void ctrl_resident_front(struct IOBTReq *io)
     struct DevBase *db = DevBase;
     BOOL queue = FALSE;
     BTErr err = BT_OK;
+    struct DevOpener *caller = io->iobt_Private;
+    BOOL caller_strong = caller && !(caller->o_Flags & DOF_WEAK);
 
     if (io->iobt_Req.io_Length == 1) {
         db->db_Resident = 1;
@@ -427,7 +429,7 @@ void ctrl_resident_front(struct IOBTReq *io)
         db->db_Resident = 0;
         if (db->db_RunState == BTRUN_STOPPED || db->db_RunState == BTRUN_FAILED) {
             err = BT_OK;
-        } else if (db->db_Device.dd_Library.lib_OpenCnt > 1 &&
+        } else if (db->db_Strong - (caller_strong ? 1 : 0) > 0 &&
                    !(io->iobt_Arg1 & BTRESF_FORCE)) {
             err = BTERR_INUSE;
         } else if (db->db_RunState == BTRUN_STOPPING) {

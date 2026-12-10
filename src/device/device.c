@@ -184,11 +184,13 @@ static void dev_open(REGARG(struct IOBTReq *io, "a1"), REGARG(ULONG unit, "d0"),
     o = AllocMem(sizeof(*o), MEMF_PUBLIC | MEMF_CLEAR);
     if (!o)
         goto fail;
-    if (flags & BTOPF_NOSTART)
+    if (flags & BTOPF_WEAK)
+        o->o_Flags |= DOF_WEAK | DOF_NOSTART;
+    else if (flags & BTOPF_NOSTART)
         o->o_Flags |= DOF_NOSTART;
     o->o_Task = FindTask(NULL);
 
-    if (!(flags & BTOPF_NOSTART)) {
+    if (!(flags & (BTOPF_NOSTART | BTOPF_WEAK))) {
         switch (db->db_RunState) {
         case BTRUN_STOPPED:
         case BTRUN_FAILED:
@@ -205,7 +207,11 @@ static void dev_open(REGARG(struct IOBTReq *io, "a1"), REGARG(ULONG unit, "d0"),
         }
     }
 
+    Forbid();
     AddTail(&db->db_Openers, &o->o_Node);
+    if (!(o->o_Flags & DOF_WEAK))
+        db->db_Strong++;
+    Permit();
     io->iobt_Private = o;
     io->iobt_Internal = IOBTS_IDLE;
     io->iobt_Req.io_Unit = &db->db_Unit;
@@ -222,6 +228,7 @@ fail:
 static BPTR dev_close(REGARG(struct IOBTReq *io, "a1"), REGARG(struct DevBase *db, "a6"))
 {
     struct DevOpener *o = io->iobt_Private;
+    BOOL strong = o && !(o->o_Flags & DOF_WEAK);   /* o is freed below */
 
     if (db->db_Task && db->db_RunState != BTRUN_STOPPED && db->db_RunState != BTRUN_FAILED) {
         io->iobt_Req.io_Command = DEVCMD_CLOSE;
@@ -236,8 +243,14 @@ static BPTR dev_close(REGARG(struct IOBTReq *io, "a1"), REGARG(struct DevBase *d
 
     if (db->db_Device.dd_Library.lib_OpenCnt)
         db->db_Device.dd_Library.lib_OpenCnt--;
+    if (strong) {
+        Forbid();
+        if (db->db_Strong)
+            db->db_Strong--;
+        Permit();
+    }
 
-    if (db->db_Device.dd_Library.lib_OpenCnt == 0 && !db->db_Resident &&
+    if (db->db_Strong == 0 && !db->db_Resident &&
         db->db_Task && db->db_RunState == BTRUN_RUNNING) {
         io->iobt_Req.io_Command = DEVCMD_STOP;
         PutMsg(&db->db_Port, &io->iobt_Req.io_Message);
