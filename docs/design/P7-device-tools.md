@@ -1647,7 +1647,7 @@ BoingTooth/
              "into DEVS:Firmware/BoingTooth/."))
 (set #docs (askdir (prompt "Where should the BoingTooth documents go? A drawer "
                            "\"BoingTooth\" is created there.") (help @askdir-help)
-                   (default @default-dest)))
+                   (newpath) (default "SYS:Docs")))   ; created if missing
 (copyfiles (source "Docs") (dest (tackon #docs "BoingTooth")) (all))
 (startup "BoingTooth" (prompt "Add BoingTooth to S:User-Startup so Bluetooth starts at boot?")
          (help @startup-help) (command "C:BoingTooth START QUIET\n"))
@@ -2106,10 +2106,10 @@ resident process. Binding over §1–§15 and over P8 §10–§12 where they dif
 | File | Change |
 |---|---|
 | `tools/obxprefs.h`, `tools/obxprefs.c` | **new**, shared by `C:BTObex` and the preferences: settings file, server messages, starting the server and the preferences (16.2) |
-| `prefs/obxwin.c` | **new**: the *File exchange* window and *Send files* (16.4, 16.5) |
+| `prefs/obxwin.c` | **new**: the *File exchange* window (16.4) |
 | `prefs/prefs.h` | `PrefsState` gains `ps_Obx`, `ps_ObxStart`; prototypes of `obxwin.c` |
 | `prefs/main.c` | `FILES/S` argument, single instance port, loads the file exchange settings at start |
-| `prefs/gui.c` | buttons *Send files…* and *File exchange…*; Save/Use and the Edit menu cover the file exchange settings |
+| `prefs/gui.c` | button *File exchange…*; Save/Use and the Edit menu cover the file exchange settings |
 | `CMakeLists.txt` | `bt_prefs` adds `prefs/obxwin.c tools/obxprefs.c`; `bt_obex` adds `tools/obxprefs.c` |
 
 ### 16.2 `tools/obxprefs.h` (shared)
@@ -2136,7 +2136,7 @@ struct ObxPrefs {                  /* as P8 §10 */
 /* Messages to "BTObex" (and to "BoingTooth Prefs": OBX_MSG_OPENFILES, OBX_MSG_FRONT) */
 #define OBX_MSG_QUIT       1       /* BTObex STOP, preferences Stop               */
 #define OBX_MSG_RELOAD     3       /* settings file changed: read it and apply   */
-#define OBX_MSG_SEND       4       /* queue a send job (preferences Send files)  */
+#define OBX_MSG_SEND       4       /* queue a send job (not sent by the preferences) */
 #define OBX_MSG_OPENFILES  5       /* to the preferences: open File exchange     */
 #define OBX_MSG_FRONT      6       /* to the preferences: main window to front   */
 
@@ -2173,10 +2173,9 @@ Functions (`obp_` prefix; dos, exec and utility only, no Intuition):
 ### 16.3 Main window and program (`gui.c`, `main.c`)
 
 - The row with *Gamepads as CD32 pads* and *Settings…* becomes: checkbox, then right-aligned
-  *Send files…*, *File exchange…*, *Settings…* (same height, `lay_button_w` widths; the window
-  grows if the row does not fit).
-- *Send files…* is enabled when the selected entry is a paired classic device
-  (`de_AddrType == BTADDR_CLASSIC`, `BTDF_PAIRED`); it calls `ow_send_files(e)`.
+  *File exchange…*, *Settings…* (same height, `lay_button_w` widths; the window grows if the
+  row does not fit). The preferences do not send files (user's decision, 2026-12-10): sending
+  is the AppIcon, the Tools menu and `BTObex SEND`.
 - *File exchange…* calls `ow_open()`.
 - **Save / Use** (`do_save`): as before, then if `!obp_equal(&ps_Obx, &ps_ObxStart)` →
   `obp_save(&ps_Obx, save)` and `OBX_MSG_RELOAD` to the server (if running); a write failure is
@@ -2216,28 +2215,14 @@ Maximum size (KB)   [integer, 0 = no limit]
 - Starting and stopping act at once; the settings act on *Save*/*Use* of the main window.
 - Functions: `BOOL ow_open(void)`, `void ow_close(void)`, `BOOL ow_is_open(void)`,
   `ULONG ow_sigmask(void)`, `void ow_handle_idcmp(void)`, `void ow_refresh(void)`,
-  `void ow_tick(void)`, `void ow_send_files(const struct DLEntry *e)`,
+  `void ow_tick(void)`,
   `ULONG ow_port_sigmask(void)`, `void ow_port_handle(void)` (the single-instance port, created
   by `ow_port_init()` / removed by `ow_port_exit()`).
 
-### 16.5 Send files (`ow_send_files`)
-
-1. ASL file requester, multi-select (`ASLFR_DoMultiSelect`, title "Send to <name>"); cancelled →
-   nothing.
-2. Full paths: `NameFromLock` of `fr_ArgList[i].wa_Lock` (or `fr_Drawer`) + `AddPart`; one
-   `AllocVec` array, NULL-terminated, freed after the message is replied.
-3. `obp_server_start()` if not running (message "Starting the file exchange…"); failure →
-   requester "C:BTObex cannot be started".
-4. `OBX_MSG_SEND` with address, display name (alias, else name) and the files. Result:
-   `OK` → message "Sending n files to <name>" (the server shows progress windows and errors);
-   `BUSY` → "The file exchange is busy, try again later"; `STOPPED` → "Bluetooth is not
-   running"; `NOMEM` → "Not enough memory".
-
-### 16.6 F5 test points (TESTPLAN test 12)
+### 16.5 F5 test points (TESTPLAN test 12)
 
 1. Prefs *File exchange…*: change inbox and accept policy, *Save*: `ENVARC:` and `ENV:` files
    written, the running server uses them at once (next incoming file); *Cancel* writes nothing.
 2. *Start* / *Stop* with and without `BTObex SERVE` from `S:User-Startup`; status follows.
-3. *Send files…* with 2 files to a phone, server not running before: started, progress shown.
-4. AppIcon double-click, Tools menu item and `BTObex SETTINGS`: preferences open at the File
+3. AppIcon double-click, Tools menu item and `BTObex SETTINGS`: preferences open at the File
    exchange window; with the preferences already open, the window comes up in that copy.

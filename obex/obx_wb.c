@@ -36,6 +36,9 @@
 #define ID_APPPREFS 3
 
 #define WB_PATH_MAX OBX_PATH_MAX
+#define WB_RETRY_MS 2000                   /* AppIcon retry until Workbench runs */
+
+static struct ObxTimer wb_retry_t;         /* zero (not armed) until obx_wb_init */
 
 static BOOL wb_active(void)
 {
@@ -64,40 +67,57 @@ static void wb_remove(void)
     }
 }
 
+/* Adds whatever is missing of the AppIcon and the two menu items. */
 static void wb_add(void)
 {
     struct DiskObject *dobj;
 
-    dobj = GetDiskObject((STRPTR)"PROGDIR:BTObex");
-    if (!dobj)
-        dobj = GetDefDiskObject(WBTOOL);
-    if (dobj) {
-        dobj->do_CurrentX = NO_ICON_POSITION;
-        dobj->do_CurrentY = NO_ICON_POSITION;
-        obx_g.appicon = AddAppIconA(ID_APPICON, 0, (CONST_STRPTR) "Bluetooth", obx_g.appport,
-                                    0, dobj, NULL);
-        if (obx_g.appicon)
-            obx_g.appdobj = dobj;
-        else
-            FreeDiskObject(dobj);
+    if (!obx_g.appicon) {
+        dobj = GetDiskObject((STRPTR)"PROGDIR:BTObex");
+        if (!dobj)
+            dobj = GetDefDiskObject(WBTOOL);
+        if (dobj) {
+            dobj->do_CurrentX = NO_ICON_POSITION;
+            dobj->do_CurrentY = NO_ICON_POSITION;
+            obx_g.appicon = AddAppIconA(ID_APPICON, 0, (CONST_STRPTR) "Bluetooth",
+                                        obx_g.appport, 0, dobj, NULL);
+            if (obx_g.appicon)
+                obx_g.appdobj = dobj;
+            else
+                FreeDiskObject(dobj);
+        }
     }
-    obx_g.menu_send = AddAppMenuItemA(ID_APPSEND, 0, (CONST_STRPTR) "Send to Bluetooth device...",
-                                      obx_g.appport, NULL);
-    obx_g.menu_prefs = AddAppMenuItemA(ID_APPPREFS, 0, (CONST_STRPTR) "Bluetooth file exchange...",
-                                       obx_g.appport, NULL);
+    if (!obx_g.menu_send)
+        obx_g.menu_send = AddAppMenuItemA(ID_APPSEND, 0,
+                                          (CONST_STRPTR) "Send to Bluetooth device...",
+                                          obx_g.appport, NULL);
+    if (!obx_g.menu_prefs)
+        obx_g.menu_prefs = AddAppMenuItemA(ID_APPPREFS, 0,
+                                           (CONST_STRPTR) "Bluetooth file exchange...",
+                                           obx_g.appport, NULL);
+}
+
+static void wb_retry(APTR arg)
+{
+    (void)arg;
+    obx_wb_refresh();
 }
 
 void obx_wb_refresh(void)
 {
-    BOOL want;
-
     if (!wb_active())
         return;
-    want = obx_g.prefs.appicon != 0;
-    if (want && !obx_g.appicon && !obx_g.menu_send && !obx_g.menu_prefs)
+    if (obx_g.prefs.appicon) {
         wb_add();
-    else if (!want)
+        /* At boot SERVE starts from S:User-Startup, before LoadWB, and
+           Workbench refuses AppIcons and AppMenuItems until it runs: try
+           again until everything is there. */
+        if (!obx_g.appicon || !obx_g.menu_send || !obx_g.menu_prefs)
+            obx_timer_set(&wb_retry_t, WB_RETRY_MS);
+    } else {
+        obx_timer_stop(&wb_retry_t);
         wb_remove();
+    }
 }
 
 BOOL obx_wb_init(void)
@@ -107,6 +127,7 @@ BOOL obx_wb_init(void)
     obx_g.appport = CreateMsgPort();
     if (!obx_g.appport)
         return FALSE;
+    obx_timer_init(&wb_retry_t, wb_retry, NULL);
     obx_wb_refresh();
     return TRUE;
 }
@@ -115,6 +136,7 @@ void obx_wb_exit(void)
 {
     struct ObxJob *job;
 
+    obx_timer_stop(&wb_retry_t);
     wb_remove();
     if (obx_g.appport) {
         struct Message *m;

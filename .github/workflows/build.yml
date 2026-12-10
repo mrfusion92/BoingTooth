@@ -70,11 +70,12 @@ jobs:
       # Into the workspace: in a container job runner.workspace is a host path
       # that is not mounted, so upload-artifact would not find the zip there.
       # The .lha is made with the image's own lha (LHa for UNIX: lhasa only
-      # extracts) and checked by listing it with lhasa.
+      # extracts) and checked by listing it with lhasa. Header level 1 ("1"):
+      # LHa for UNIX writes level 2 by default, which the Amiga's LhA does not open.
       run: |
         cd ${{runner.workspace}}/install
         zip -r "$GITHUB_WORKSPACE/BoingTooth.zip" BoingTooth
-        lha aq "$GITHUB_WORKSPACE/BoingTooth.lha" BoingTooth
+        lha a1q "$GITHUB_WORKSPACE/BoingTooth.lha" BoingTooth
         lhasa l "$GITHUB_WORKSPACE/BoingTooth.lha"
 
     # Two artifacts, each uploaded as it is (archive: false), so the download

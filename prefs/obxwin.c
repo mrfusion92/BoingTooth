@@ -4,8 +4,8 @@
 
 /*
  * File exchange in the preferences (P7 section 16, decision X15): the File
- * exchange window (settings of C:BTObex, Start/Stop of the server), Send
- * files, and the public port that keeps the program to one instance.
+ * exchange window (settings of C:BTObex, Start/Stop of the server) and the
+ * public port that keeps the program to one instance.
  */
 
 #include <exec/types.h>
@@ -31,8 +31,6 @@ extern struct DosLibrary *DOSBase;
 extern struct Window *gui_window;
 
 struct Library *AslBase;
-
-#define OW_PATH_BUF 512
 
 enum {
     O_STATUS = 1, O_STARTSTOP, O_INBOX, O_CHOOSE, O_ACCEPT, O_MAXKB, O_APPICON, O_PROGRESS,
@@ -84,11 +82,6 @@ static const char *str_value(UWORD id)
 static LONG int_value(UWORD id)
 {
     return ((struct StringInfo *)gad[id]->SpecialInfo)->LongInt;
-}
-
-static void say(const char *text)
-{
-    gui_message(text);
 }
 
 static void error_requester(const char *text)
@@ -375,138 +368,6 @@ void ow_handle_idcmp(void)
                 break;
             }
         }
-    }
-}
-
-/* ---- Send files ---------------------------------------------------------------- */
-
-static BOOL full_path(BPTR lock, const char *name, char *out)
-{
-    out[0] = 0;
-    if (lock) {
-        if (!NameFromLock(lock, (STRPTR)out, OW_PATH_BUF))
-            return FALSE;
-    }
-    if (name && name[0])
-        return AddPart((STRPTR)out, (CONST_STRPTR)name, OW_PATH_BUF) != 0;
-    return out[0] != 0;
-}
-
-void ow_send_files(const struct DLEntry *e)
-{
-    struct FileRequester *fr;
-    struct ObxMsg m;
-    char title[64], text[96], drawer_path[OW_PATH_BUF];
-    char **files = NULL;
-    char *bufs;
-    ULONG n = 0, i, count = 0;
-    LONG res;
-
-    if (!e)
-        return;
-    if (!AslBase) {
-        error_requester("asl.library 37 or newer is needed to choose files");
-        return;
-    }
-    snprintf(title, sizeof(title), "Send to %s", e->de_Config.dc_Alias[0] ? e->de_Config.dc_Alias : e->de_Name);
-
-    gui_block(TRUE);
-    fr = (struct FileRequester *)AllocAslRequestTags(ASL_FileRequest,
-        ASLFR_Window, (ULONG)gui_window,
-        ASLFR_TitleText, (ULONG)title,
-        ASLFR_DoMultiSelect, TRUE,
-        TAG_DONE);
-    if (!fr) {
-        gui_block(FALSE);
-        say("Not enough memory");
-        return;
-    }
-    if (!AslRequest(fr, NULL)) {
-        FreeAslRequest(fr);
-        gui_block(FALSE);
-        return;
-    }
-
-    n = (ULONG)fr->fr_NumArgs;
-    if (n == 0 && fr->fr_File && fr->fr_File[0])
-        n = 1;
-    if (n == 0) {
-        FreeAslRequest(fr);
-        gui_block(FALSE);
-        return;
-    }
-    files = (char **)AllocVec((n + 1) * sizeof(char *) + n * OW_PATH_BUF, MEMF_PUBLIC | MEMF_CLEAR);
-    if (!files) {
-        FreeAslRequest(fr);
-        gui_block(FALSE);
-        say("Not enough memory");
-        return;
-    }
-    bufs = (char *)(files + n + 1);
-    if (fr->fr_NumArgs > 0 && fr->fr_ArgList) {
-        for (i = 0; i < n; i++)
-        {
-            char *slot = bufs + count * OW_PATH_BUF;
-
-            if (full_path(fr->fr_ArgList[i].wa_Lock, (const char *)fr->fr_ArgList[i].wa_Name, slot))
-                files[count++] = slot;
-        }
-    } else {
-        strncpy(drawer_path, (const char *)fr->fr_Drawer, sizeof(drawer_path) - 1);
-        drawer_path[sizeof(drawer_path) - 1] = 0;
-        if (AddPart((STRPTR)drawer_path, fr->fr_File, sizeof(drawer_path))) {
-            strcpy(bufs, drawer_path);
-            files[count++] = bufs;
-        }
-    }
-    FreeAslRequest(fr);
-    if (count == 0) {
-        FreeVec(files);
-        gui_block(FALSE);
-        say("Cannot find the chosen files");
-        return;
-    }
-    files[count] = NULL;
-
-    if (!obp_server_running()) {
-        say("Starting the file exchange...");
-        if (!obp_server_start()) {
-            FreeVec(files);
-            gui_block(FALSE);
-            error_requester("C:BTObex cannot be started");
-            return;
-        }
-    }
-
-    memset(&m, 0, sizeof(m));
-    m.msg.mn_Node.ln_Type = NT_MESSAGE;
-    m.msg.mn_Length = sizeof(m);
-    m.cmd = OBX_MSG_SEND;
-    memcpy(m.addr, e->de_Addr, 6);
-    strncpy(m.peer, e->de_Config.dc_Alias[0] ? e->de_Config.dc_Alias : e->de_Name, sizeof(m.peer) - 1);
-    m.files = files;
-    res = obp_server_cmd(&m);
-    FreeVec(files);
-    gui_block(FALSE);
-
-    switch (res) {
-    case OBX_R_OK:
-        snprintf(text, sizeof(text), "Sending %lu file%s to %s", (unsigned long)count,
-                 count == 1 ? "" : "s", m.peer);
-        say(text);
-        break;
-    case OBX_R_BUSY:
-        say("The file exchange is busy, try again later");
-        break;
-    case OBX_R_STOPPED:
-        say("Bluetooth is not running");
-        break;
-    case OBX_R_NOMEM:
-        say("Not enough memory");
-        break;
-    default:
-        say("C:BTObex cannot be reached");
-        break;
     }
 }
 

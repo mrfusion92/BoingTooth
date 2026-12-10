@@ -214,8 +214,12 @@
         (prompt "Where should the BoingTooth documents go? A drawer \"BoingTooth\" is "
                 "created there.")
         (help @askdir-help)
-        (default @default-dest)
+        (newpath)
+        (default "SYS:Docs")
     )
+)
+(if (<> (exists #docs) 2)
+    (makedir #docs)
 )
 (makedir (tackon #docs "BoingTooth"))
 (copyfiles

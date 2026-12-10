@@ -38,7 +38,7 @@ What works
 Requirements
 ------------
  - PiStorm with Emu68. AmigaOS 3.1 or newer. AHI 4 or newer for audio.
- - A Raspberry Pi with Bluetooth (3A+ is the test board; other models are
+ - A Raspberry Pi with Bluetooth (tested on a 3A+; other models are
    untested).
  - The chip firmware (.hcd files) is included, unmodified, under the Cypress EULA
    (LICENSE.cypress); it is not MPL-2.0.
@@ -61,8 +61,8 @@ Use
 SYS:Prefs/BoingTooth: Search, select a device, Pair. Settings... has the global
 options; "Ctrl+Alt+Del reboots" is set per keyboard in its device settings.
 File exchange... has the settings for receiving files (inbox, who may send,
-maximum size) and starts or stops it; Send files... sends files to the
-selected device.
+maximum size) and starts or stops it. Files are sent from Workbench (the
+"Bluetooth" icon, Tools menu) or with BTObex SEND.
 
 C:BoingTooth:
     BoingTooth START [WAIT] [TIMEOUT=n] [QUIET] [BAUD=n] [FIRMWARE=file] [SNOOP]
@@ -90,6 +90,8 @@ Limits
 ------
  - Games and demos that hit the hardware directly (most of them, WHDLoad
    included) do not see Bluetooth keyboards and pads.
+ - The mouse wheel is sent as NewMouse events: MUI programs scroll with it,
+   Workbench and other programs need a commodity such as FreeWheel (Aminet).
  - Audio only through AHI; Paula audio cannot be captured.
  - A2DP latency is 150-250 ms. The headset microphone is telephone quality.
  - Bluetooth works once S:User-Startup has run.
@@ -106,8 +108,12 @@ Wireshark). A report should contain the Pi model, the output of INFO and the log
 
 Status
 ------
-The code has not been tested on real hardware at the time of this release
-preparation. It was written with AI assistance (Claude Code).
+Tested on a Raspberry Pi 3A+ with a PiStorm in an Amiga 500: a Bluetooth
+mouse, audio through AHI and the file exchange work. Keyboards, pads and the
+serial ports are not tested yet. Other Pi models are untested. Sending a file to a phone, the
+file arrives but one phone answered the end of the transfer with "unsupported
+media type" (still being looked at). It was written with AI assistance
+(Claude Code).
 
 License
 -------

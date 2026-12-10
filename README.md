@@ -36,7 +36,7 @@ hardware yet. See [docs/STUDY.md](docs/STUDY.md) and [docs/DESIGN.md](docs/DESIG
 
 | Raspberry Pi | Status |
 |---|---|
-| 3A+ | the test board (nothing tested yet) |
+| 3A+ | tested (PiStorm, Amiga 500): Bluetooth mouse, audio through AHI and file exchange work; keyboards, pads and serial not tested yet |
 | 3B+ | untested |
 | 3B, Zero 2 W, 4B, CM4 | untested |
 
@@ -65,8 +65,8 @@ that appears asks for a confirmation, a code or a PIN depending on the device. P
 reconnect by themselves. Device... sets an alias, the gamepad slot and the mouse options.
 Settings... has the global options, for example "Ctrl+Alt+Del reboots" (Ctrl + Alt + Del
 reboots the Amiga; switch it off there). File exchange... sets where received files go, who
-may send them and the maximum size, and starts or stops receiving; Send files... sends files
-to the selected device. Save keeps the settings in `ENVARC:`, Use only until
+may send them and the maximum size, and starts or stops receiving. Files are sent from Workbench (the "Bluetooth"
+icon, Tools menu) or with `BTObex SEND`. Save keeps the settings in `ENVARC:`, Use only until
 the next reboot.
 
 **`C:BoingTooth`**:
@@ -111,6 +111,8 @@ a commented sample is in [install/btserial.config](install/btserial.config).
   keyboard and joysticks from the Amiga registers, not from the OS: Bluetooth devices do not
   work there. They work with Workbench and OS-friendly programs, and pads with games that use
   `lowlevel.library`.
+- The mouse wheel is sent as NewMouse events: MUI programs scroll with it, Workbench and other
+  programs need a commodity such as FreeWheel (Aminet util/mouse).
 - Audio only for programs that play through AHI; Paula audio cannot be captured.
 - A2DP latency is 150-250 ms: fine for music, not for games.
 - The headset microphone is telephone quality, and playback quality drops while it is in use.
@@ -158,6 +160,8 @@ The Bluetooth chip firmware files (`firmware/*.hcd`) are not MPL-2.0: they are u
 distributed in object code form under the Cypress Wireless Connectivity Devices Driver EULA
 ([firmware/LICENSE.cypress](firmware/LICENSE.cypress)), for use with Cypress chips.
 
-AI use: the code was written with AI assistance (Claude Code) and has not been tested on real
-hardware yet; the Raspberry Pi 3A+ is the planned test board. Results will be listed here only
-once they are measured.
+AI use: the code was written with AI assistance (Claude Code). It has been tested on real
+hardware only on a Raspberry Pi 3A+ with a PiStorm in an Amiga 500: a Bluetooth mouse, audio through AHI
+and the file exchange work. Sending a file to a phone, the file arrives but one phone answered the end
+of the transfer with "unsupported media type" (still being looked at). Keyboards, pads and the
+serial ports are not tested yet. Only measured results are listed here.

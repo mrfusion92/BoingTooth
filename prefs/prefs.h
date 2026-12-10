@@ -177,7 +177,7 @@ void   sw_close(void);
 BOOL   sw_is_open(void);
 ULONG  sw_sigmask(void);
 
-/* ---- obxwin.c: file exchange window, Send files, single instance (P7 16) -- */
+/* ---- obxwin.c: file exchange window, single instance (P7 16) ------------- */
 
 BOOL   ow_open(void);                   /* edits a copy of prefs.ps_Obx       */
 void   ow_handle_idcmp(void);
@@ -186,7 +186,6 @@ BOOL   ow_is_open(void);
 ULONG  ow_sigmask(void);
 void   ow_refresh(void);                /* show prefs.ps_Obx again (Edit menu) */
 void   ow_tick(void);                   /* server status, from main.c's timer */
-void   ow_send_files(const struct DLEntry *e);
 
 /* Public port OBP_PREFS_PORT_NAME. ow_port_init: FALSE when another copy
    runs; then it has been sent OBX_MSG_OPENFILES (files TRUE) or

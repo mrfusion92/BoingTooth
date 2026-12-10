@@ -22,7 +22,7 @@ struct Window *gui_window;      /* also used by the dialogs to centre and block 
 enum {
     G_STATUS = 1, G_POWER, G_VISIBLE, G_LIST,
     G_SEARCH, G_PAIR, G_CONNECT, G_DISCONNECT, G_FORGET, G_DEVICE,
-    G_MESSAGE, G_PADPATCH, G_SENDFILES, G_FILEEX, G_SETTINGS, G_SAVE, G_USE, G_CANCEL,
+    G_MESSAGE, G_PADPATCH, G_FILEEX, G_SETTINGS, G_SAVE, G_USE, G_CANCEL,
     G_COUNT
 };
 
@@ -101,8 +101,6 @@ static void update_buttons(void)
     set_disabled(G_DISCONNECT, busy || !conn);
     set_disabled(G_FORGET, busy || !paired);
     set_disabled(G_DEVICE, blocked || !paired);
-    set_disabled(G_SENDFILES, blocked || !e || e->de_AddrType != BTADDR_CLASSIC ||
-                              !(e->de_Flags & BTDF_PAIRED));
     set_disabled(G_FILEEX, blocked != 0);
 }
 
@@ -194,16 +192,15 @@ BOOL gui_open(void)
     UWORD x0 = lay.lay_BorderL + gx, y = lay.lay_BarH + gy;
     UWORD bw = 0, lw, w, i, h, row;
     UWORD fh = lay.lay_FontH;
-    UWORD tw, sw, fw2, setw, need;
+    UWORD tw, fw2, setw, need;
 
     for (i = 0; i < 6; i++)
         if (lay_button_w(bl[i]) > bw)
             bw = lay_button_w(bl[i]);
     lw = (UWORD)(lay_fx(60) + 24);
-    sw = lay_button_w("Send files...");
     fw2 = lay_button_w("File exchange...");
     setw = lay_button_w("Settings...");
-    need = (UWORD)(26 + lay_text_w("Gamepads as CD32 pads (lowlevel.library)") + 3 * gx + sw + fw2 + setw + 2 * gx);
+    need = (UWORD)(26 + lay_text_w("Gamepads as CD32 pads (lowlevel.library)") + 2 * gx + fw2 + setw + 2 * gx);
     if (lw < need)
         lw = need;
     if (lw < 6 * bw + 5 * gx)
@@ -242,8 +239,6 @@ BOOL gui_open(void)
     g = mk(CHECKBOX_KIND, g, x0, y, 26, (UWORD)(fh + 2), "Gamepads as CD32 pads (lowlevel.library)",
            G_PADPATCH, PLACETEXT_RIGHT, NULL,
            (struct TagItem[]){ { GTCB_Checked, prefs.ps_Cfg.bc_PadPatch != 0 }, { TAG_DONE, 0 } });
-    g = mk(BUTTON_KIND, g, (UWORD)(x0 + lw - tw - gx - fw2 - gx - sw), y, sw, bh, "Send files...", G_SENDFILES,
-           PLACETEXT_IN, NULL, (struct TagItem[]){ { GA_Disabled, TRUE }, { TAG_DONE, 0 } });
     g = mk(BUTTON_KIND, g, (UWORD)(x0 + lw - tw - gx - fw2), y, fw2, bh, "File exchange...", G_FILEEX,
            PLACETEXT_IN, NULL, (struct TagItem[]){ { TAG_DONE, 0 } });
     g = mk(BUTTON_KIND, g, (UWORD)(x0 + lw - tw), y, tw, bh, "Settings...", G_SETTINGS, PLACETEXT_IN,
@@ -546,9 +541,6 @@ static void do_button(UWORD id)
         break;
     case G_DEVICE:
         if (e) dw_open(e);
-        break;
-    case G_SENDFILES:
-        if (e) ow_send_files(e);
         break;
     case G_FILEEX:
         ow_open();
