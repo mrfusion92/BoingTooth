@@ -34,9 +34,11 @@ jobs:
       run: |
         apt-get update && apt-get install -y --no-install-recommends lhasa patch zip curl
         mkdir -p "$RUNNER_TEMP/ahisdk-dl" "$RUNNER_TEMP/ahisdk"
-        curl -fsSL -o "$RUNNER_TEMP/ahisdk-dl/ahidev.lha" "$AHI_SDK_URL"
+        curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o "$RUNNER_TEMP/ahisdk-dl/ahidev.lha" "$AHI_SDK_URL"
         echo "$AHI_SDK_SHA256  $RUNNER_TEMP/ahisdk-dl/ahidev.lha" | sha256sum -c -
-        lha xqw="$RUNNER_TEMP/ahisdk" "$RUNNER_TEMP/ahisdk-dl/ahidev.lha"
+        # Some names in the archive are Latin-1 (e.g. "español.ct"): lhasa converts
+        # them to the locale's charset, which fails in the container's "C" locale.
+        LC_ALL=C.UTF-8 lha xqw="$RUNNER_TEMP/ahisdk" "$RUNNER_TEMP/ahisdk-dl/ahidev.lha"
         ahi_h="$(find "$RUNNER_TEMP/ahisdk" -path '*devices/ahi.h' | head -n 1)"
         test -n "$ahi_h"
         echo "AHI_INC=$(dirname "$(dirname "$ahi_h")")" >> "$GITHUB_ENV"
