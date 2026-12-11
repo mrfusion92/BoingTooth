@@ -3,7 +3,7 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 cmake_minimum_required(VERSION 3.14.0)
-project(BoingTooth VERSION 2.0.0 LANGUAGES C ASM)
+project(BoingTooth VERSION 2.1.0 LANGUAGES C ASM)
 
 include(cmake/verstring.cmake)
 include(cmake/btstack_patches.cmake)

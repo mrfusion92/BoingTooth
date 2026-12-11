@@ -1,75 +1,147 @@
 # BoingTooth
 
-Bluetooth for classic Amiga computers accelerated with PiStorm + Emu68.
+Bluetooth for classic Amiga computers with a PiStorm and Emu68.
 
-BoingTooth drives the Raspberry Pi's own Bluetooth controller (BCM43xx, HCI over UART)
-from **pure 68k AmigaOS code**. It needs nothing from Emu68 beyond what every 68k
-driver already uses: no ARM-side code, no virtual hardware, no new control registers.
+BoingTooth uses the Bluetooth chip that is already on the Raspberry Pi. It is plain 68k
+AmigaOS software: it needs no ARM code, no virtual hardware and no changes to Emu68.
 
-Status: study and decisions done, code written. It has not been compiled or run on real
-hardware yet. See [docs/STUDY.md](docs/STUDY.md) and [docs/DESIGN.md](docs/DESIGN.md).
+With it you can use:
 
-> **Non-commercial use only.** BoingTooth contains BTstack (BlueKitchen GmbH), whose license
-> allows only personal, non-commercial use. The BoingTooth binaries may not be sold or bundled
-> with products or SD card images for sale, unless BlueKitchen grants a commercial license.
-> BoingTooth's own source code is MPL-2.0. See [LICENSE](LICENSE).
+- **keyboards, mice and gamepads** (classic Bluetooth and Bluetooth LE). They work like the
+  Amiga's own devices, and gamepads can also act as CD32 pads;
+- **headphones and headsets**: sound from AHI programs, the headset's play/pause keys and its
+  microphone;
+- **a Bluetooth serial port** (`btserial.device`, which works like `serial.device`);
+- **file exchange** with phones and computers: you can receive files and send them.
 
-## What works
+> **Non-commercial use only.** BoingTooth includes BTstack (BlueKitchen GmbH). Its license
+> allows only personal, non-commercial use. BoingTooth may not be sold, and it may not be bundled
+> with products or SD card images that are sold, unless BlueKitchen grants a commercial license.
+> See [License](#license).
 
-- Keyboards, mice and gamepads (classic Bluetooth HID and BLE HID), delivered to `input.device`;
-  gamepads also as CD32 pads through `lowlevel.library` and through BoingTooth's own API.
-- Bluetooth serial ports: `btserial.device`, compatible with `serial.device` (SPP/RFCOMM).
-- Audio to Bluetooth headphones through AHI (`boingtooth.audio`, A2DP + SBC, AVRCP keys) and
-  the headset microphone (HFP).
-- Preferences program `SYS:Prefs/BoingTooth` and the command `C:BoingTooth`.
-- File exchange with phones and computers (OBEX Object Push): `C:BTObex` receives the files
-  they send into an inbox drawer, and sends files from the Shell or by dropping icons on its
-  "Bluetooth" AppIcon. Browsing folders (OBEX File Transfer) is not included.
-- Not included: the Amiga as a Bluetooth speaker (A2DP sink).
+## Contents
+
+- [Status](#status)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Getting started](#getting-started)
+- [Preferences](#preferences)
+- [Commands](#commands)
+- [Limits](#limits)
+- [Known problems](#known-problems)
+- [Troubleshooting](#troubleshooting)
+- [For programmers](#for-programmers)
+- [Building](#building)
+- [License](#license)
+
+## Status
+
+The current release is **2.1** ([Releases](https://github.com/mrfusion92/BoingTooth/releases)).
+
+The table lists only results that were actually measured.
+
+| Raspberry Pi | Result |
+|---|---|
+| 3A+ | Works (PiStorm in an Amiga 500 and an Amiga 2000). Tested: Bluetooth mouse, audio through AHI, file exchange, reconnecting a paired device. Not tested yet: keyboards, gamepads, the serial port. |
+| 4B, CM4 | Bluetooth starts and the chip works (AmigaOS 3.9, Emu68 1.1.0-beta.2; measured on a build of the fix that is in 2.1). Pairing a device is not tested yet. Needs 2.1 or newer: 2.0 stops with `no PL011 ... (part 0x000)`. |
+| 3B, 3B+, Zero 2 W | Not tested. |
+
+If you test a model or a device type marked "not tested", please report the result in an
+[issue](https://github.com/mrfusion92/BoingTooth/issues).
 
 ## Requirements
 
-- A PiStorm with Emu68 (the package does nothing on other CPU cards).
-- AmigaOS 3.1 (Kickstart 40) or newer; AHI 4 or newer for audio.
-- A Raspberry Pi with Bluetooth. The Bluetooth chip firmware (`.hcd`, in [firmware/](firmware/))
-  is included.
+- A PiStorm with Emu68. BoingTooth does nothing on other CPU cards.
+- A Raspberry Pi with Bluetooth (see the table above).
+- AmigaOS 3.1 (Kickstart 40) or newer.
+- AHI 4 or newer, if you want audio.
 
-| Raspberry Pi | Status |
-|---|---|
-| 3A+ | tested (PiStorm, Amiga 500): Bluetooth mouse, audio through AHI and file exchange work; keyboards, pads and serial not tested yet |
-| 3B+ | untested |
-| 3B, Zero 2 W, 4B, CM4 | untested |
+The package includes the firmware for the Bluetooth chip.
 
 ## Installation
 
-With the Installer: unpack the archive and double-click `Install-BoingTooth`. It copies
-`boingtooth.device` and `btserial.device` to `DEVS:`, the AHI driver and mode file (only if AHI is
-installed), `C:BoingTooth`, `C:BTObex`, `SYS:Prefs/BoingTooth` and the documents, asks for the
-drawer that receives files (default `SYS:BTInbox`), and offers to add these lines to
-`S:User-Startup` (the last two only if you want the file exchange at boot):
+Download `BoingTooth-X.Y.lha` (or `.zip`) from [Releases](https://github.com/mrfusion92/BoingTooth/releases) and unpack it.
 
-    C:BoingTooth START QUIET
-    Run >NIL: Stack 16384 +
-    C:BTObex SERVE
+### With the Installer
 
-By hand: copy the files of the archive drawers (`Devs`, `C`, `Prefs`) to the same places on your
-system disk, create `ENVARC:BoingTooth` and the drawer `DEVS:Firmware/BoingTooth`, copy the `.hcd`
-files of `Devs/Firmware/BoingTooth` into it, and add the line above to `S:User-Startup`.
+Double-click `Install-BoingTooth`. It:
 
-Bluetooth devices work once `S:User-Startup` has run, not in the early startup menu.
+1. asks you to accept the BTstack license (non-commercial use);
+2. copies `boingtooth.device` and `btserial.device` to `DEVS:`, and the chip firmware to
+   `DEVS:Firmware/BoingTooth/`;
+3. copies the AHI driver to `DEVS:AHI/` and its mode file to `DEVS:AudioModes/`. It skips this
+   step if AHI is not installed;
+4. copies `C:BoingTooth`, `C:BTObex` and `SYS:Prefs/BoingTooth`;
+5. asks which drawer receives files (default `SYS:BTInbox`), and whether to start the file
+   exchange at boot;
+6. offers its own version of WiFiPi.device, if WiFiPi.device is installed (see [Limits](#limits));
+7. copies the documents to a drawer that you choose (default `SYS:Docs/BoingTooth`);
+8. offers to add these lines to `S:User-Startup` (the second and third only if you chose to
+   start the file exchange at boot):
 
-## Use
+       C:BoingTooth START QUIET
+       Run >NIL: Stack 16384 +
+       C:BTObex SERVE
 
-**Preferences** (`SYS:Prefs/BoingTooth`): press Search, select a device, press Pair; the dialog
-that appears asks for a confirmation, a code or a PIN depending on the device. Paired devices
-reconnect by themselves. Device... sets an alias, the gamepad slot and the mouse options.
-Settings... has the global options, for example "Ctrl+Alt+Del reboots" (Ctrl + Alt + Del
-reboots the Amiga; switch it off there). File exchange... sets where received files go, who
-may send them and the maximum size, and starts or stops receiving. Files are sent from Workbench (the "Bluetooth"
-icon, Tools menu) or with `BTObex SEND`. Save keeps the settings in `ENVARC:`, Use only until
-the next reboot.
+   The `+` at the end of the second line continues the command on the next line.
 
-**`C:BoingTooth`**:
+Reboot when it is done.
+
+### By hand
+
+From the unpacked `BoingTooth` drawer:
+
+| Copy | To |
+|---|---|
+| `Devs/boingtooth.device`, `Devs/btserial.device` | `DEVS:` |
+| `Devs/Firmware/BoingTooth/` (all files) | `DEVS:Firmware/BoingTooth/` |
+| `Devs/AHI/boingtooth.audio` (only with AHI) | `DEVS:AHI/` |
+| `Devs/AudioModes/BOINGTOOTH` (only with AHI) | `DEVS:AudioModes/` |
+| `C/BoingTooth`, `C/BTObex` (+ `.info`) | `C:` |
+| `Prefs/BoingTooth` (+ `.info`) | `SYS:Prefs/` |
+| `Docs/btserial.config` | `ENVARC:BoingTooth/` |
+
+Create the drawer `ENVARC:BoingTooth` if it does not exist. Then add the lines shown above to
+`S:User-Startup`. Received files go to `SYS:BTInbox`; create that drawer, or choose another one
+in `SYS:Prefs/BoingTooth` → File exchange...
+
+Bluetooth devices work only after `S:User-Startup` has run. They do not work in the early
+startup menu.
+
+## Getting started
+
+1. Open `SYS:Prefs/BoingTooth`.
+2. Put the device in pairing mode, then press **Search**.
+3. Select the device in the list and press **Pair**. Depending on the device, a window asks you
+   to confirm a number, type a code on the keyboard, or enter a PIN.
+
+Paired devices connect again by themselves after a reboot. A keyboard may need a key press first.
+
+## Preferences
+
+`SYS:Prefs/BoingTooth`. **Save** keeps the settings after a reboot (`ENVARC:`); **Use** keeps
+them only until the next reboot.
+
+- **Device...**: settings of the selected device:
+  - its alias, and whether it connects automatically and is trusted (trusted devices can send
+    files without asking);
+  - whether it is used as an input device;
+  - for gamepads: which pad port it uses and its button layout;
+  - for mice: swap the buttons, invert the wheel;
+  - for keyboards: **Ctrl+Alt+Del reboots**. This is on by default: Ctrl + Alt + Del on the
+    Bluetooth keyboard reboots the Amiga. Switch it off here if you do not want that;
+  - for headphones: whether they are the default audio output.
+- **Settings...**: global settings:
+  - the Amiga's Bluetooth name, and whether it is visible to other devices at startup and for
+    how long;
+  - reconnecting paired devices, mouse speed, how pairing is confirmed, audio quality;
+  - for troubleshooting: transport, UART speed, task priority, log level, HCI log.
+- **File exchange...**: settings for receiving files: the drawer that receives them, who may
+  send files, the maximum size and the AppIcon. You can also start and stop receiving here.
+
+## Commands
+
+### `C:BoingTooth`: start, stop, information
 
     BoingTooth START [WAIT] [TIMEOUT=n] [QUIET] [BAUD=n] [FIRMWARE=file] [SNOOP]
                      [BTLOG=mask] [RESET] [NOPARK] [NODMA] [NOIRQ] [NOFLOW]
@@ -78,90 +150,125 @@ the next reboot.
     BoingTooth LOG [FOLLOW] [TO=file] [LEVEL=error|warn|info|debug]
     BoingTooth SNOOP ON|OFF [FILE=path]
 
-Return codes: 0 ok, 5 warning, 10 error, 20 the device cannot be opened. `START` keeps the
-stack running; its options apply at the next start of the stack. `INFO` shows the Pi model,
-chip, firmware, address, UART and transport in use, traffic counters, connections and the
-paired devices.
+- `START` starts Bluetooth. With `WAIT`, the command waits until the chip is ready (at most
+  `TIMEOUT` seconds, default 15). The other options are for troubleshooting.
+- `STOP` stops Bluetooth.
+- `INFO` shows the Pi model, the chip and its firmware, the Bluetooth address, the UART, the
+  traffic counters, the connections and the paired devices.
+- `LOG` shows the log. `SNOOP` records the Bluetooth traffic to a file that Wireshark can open.
 
-**File exchange** (`C:BTObex`):
+Return codes: 0 ok, 5 warning, 10 error, 20 the device cannot be opened.
+
+### `C:BTObex`: file exchange
 
     BTObex SERVE [INBOX=dir]
     BTObex SEND TO=device FILES=file... [QUIET]
     BTObex STOP
     BTObex SETTINGS
 
-`C:BTObex` is the program that runs in the background for the file exchange; its settings
-are in the preferences (File exchange...). `SERVE` receives files: phones and computers find "BoingTooth Object Push" and their "Send via
-Bluetooth" puts the file in the inbox. Files from devices marked as trusted are accepted
-without asking, others show a requester (the setting "Accept files from" changes this).
-`SERVE` follows Bluetooth by itself: it waits while Bluetooth is stopped and never keeps it
-running, so `BoingTooth STOP` still stops it. On Workbench it adds a "Bluetooth" AppIcon
-(drop files on it to send them) and two Tools menu items. `SEND` sends files to a paired
-device (`TO` is its name, alias, the start of one, or its address). `SETTINGS` (or a
-double-click on the AppIcon) opens the preferences at the File exchange window. The settings
-are in `ENVARC:BoingTooth/BTObex.prefs`.
-`SERVE` needs a 16 KB stack. Return codes as for `C:BoingTooth`.
+- `SERVE` receives files and runs in the background, usually started from `S:User-Startup`. It
+  needs a 16 KB stack (`Stack 16384`).
+  - Phones and computers find the Amiga as "BoingTooth Object Push", and their "Send via
+    Bluetooth" puts the file in the inbox drawer.
+  - Trusted devices can send files without asking. For other devices, the Amiga asks you
+    first.
+  - On Workbench, `SERVE` adds a **Bluetooth** AppIcon (drop files on it to send them) and two
+    items to the Tools menu.
+  - `SERVE` never keeps Bluetooth running: `BoingTooth STOP` still stops Bluetooth. `SERVE`
+    then waits, and receives again after the next `BoingTooth START`.
+- `SEND` sends files to a paired device. `TO` is the device's name, its alias, the start of
+  either, or its address.
+- `STOP` ends `SERVE`.
+- `SETTINGS` opens the preferences at the File exchange window. Double-clicking the AppIcon does
+  the same.
 
-**Serial:** `btserial.device` units are configured in `ENVARC:BoingTooth/btserial.config`;
-a commented sample is in [install/btserial.config](install/btserial.config).
+The settings are in `ENVARC:BoingTooth/BTObex.prefs`. Return codes as for `C:BoingTooth`.
+
+Only sending single files is supported (OBEX Object Push). You cannot browse the folders of
+another device (OBEX File Transfer).
+
+### Bluetooth serial port
+
+The units of `btserial.device` are set up in `ENVARC:BoingTooth/btserial.config`. A sample with
+comments is in [install/btserial.config](install/btserial.config).
 
 ## Limits
 
-- Games and demos that hit the hardware directly (most of them, WHDLoad included) read the
-  keyboard and joysticks from the Amiga registers, not from the OS: Bluetooth devices do not
-  work there. They work with Workbench and OS-friendly programs, and pads with games that use
-  `lowlevel.library`.
-- The mouse wheel is sent as NewMouse events: MUI programs scroll with it, Workbench and other
-  programs need a commodity such as FreeWheel (Aminet util/mouse).
-- Audio only for programs that play through AHI; Paula audio cannot be captured.
-- A2DP latency is 150-250 ms: fine for music, not for games.
-- The headset microphone is telephone quality, and playback quality drops while it is in use.
-- With the Wi-Fi driver active the chip is shared and audio may stutter.
-- Raspberry Pi 3A+: Wi-Fi and Bluetooth share one power line (BT_WL_ON). A Wi-Fi driver that
-  switches it off and on when it starts, as WiFiPi.device does, restarts the Bluetooth chip and
-  Bluetooth stops. The package has a WiFiPi.device with that pulse removed
-  (`patches/wifipi/`, upstream commit 1752e4f); the installer offers it and keeps the original
-  as `wifipi.device.orig`. Drivers derived from WiFiPi need the same change.
+- **Games and demos that use the hardware directly** (most of them, WHDLoad included) read the
+  keyboard and joysticks from the Amiga's own hardware, not through AmigaOS, so Bluetooth devices
+  do not work there. They work on Workbench and in programs that use AmigaOS. Gamepads also
+  work in games that use `lowlevel.library`.
+- **Mouse wheel**: it is sent as NewMouse events. MUI programs scroll with it. Workbench and
+  other programs need a commodity such as FreeWheel (Aminet `util/mouse`).
+- **Audio**: only programs that play through AHI. Sound played directly through Paula cannot
+  be sent to Bluetooth. Audio arrives 150-250 ms late: fine for music, not for games.
+- **Headset microphone**: telephone quality. While it is in use, playback quality drops too.
+- **Wi-Fi**: Wi-Fi and Bluetooth share the same chip. With a Wi-Fi driver active, audio may
+  stutter.
+- **Raspberry Pi 3A+ and WiFiPi.device**: on the 3A+, Wi-Fi and Bluetooth share one power line.
+  WiFiPi.device switches that line off and on when it starts, and that stops Bluetooth. The
+  package includes a WiFiPi.device without that step (`patches/wifipi/`, based on upstream
+  commit 1752e4f). The Installer offers it, and keeps the original as `wifipi.device.orig`.
+  Drivers derived from WiFiPi need the same change.
+- **Not included**: the Amiga as a Bluetooth speaker (A2DP sink).
+
+## Known problems
+
+- `BoingTooth START WAIT` does not return if the start fails, and the process may stay in memory
+  until a reset ([#1](https://github.com/mrfusion92/BoingTooth/issues/1)).
+- When a file is sent to a phone, the file arrives, but one phone reported "unsupported media
+  type" at the end of the transfer.
 
 ## Troubleshooting
 
-Run `BoingTooth INFO` and `BoingTooth LOG`. For Bluetooth problems record the traffic with
-`BoingTooth SNOOP ON FILE=RAM:bt.btsnoop` and open the file in Wireshark. A report should
-contain the Pi model, the output of `INFO` and the log.
+1. `BoingTooth INFO` shows whether Bluetooth is running and the chip is working.
+2. `BoingTooth LOG` shows what went wrong. For more detail, set Log level to Debug in
+   Settings...
+3. For problems with a particular device, record the Bluetooth traffic with
+   `BoingTooth SNOOP ON FILE=RAM:bt.btsnoop` and open the file in Wireshark.
 
-## Programmers
+When you report a problem, include the Raspberry Pi model, the output of `BoingTooth INFO` and
+the log.
 
-The public interface is [include/devices/boingtooth.h](include/devices/boingtooth.h): open
+## For programmers
+
+The public interface is [include/devices/boingtooth.h](include/devices/boingtooth.h). Open
 `boingtooth.device` unit 0 with an `IOBTReq`, send commands, and wait for events with
 `BTCMD_WAITEVENT`.
 
+The design documents are in [docs/](docs/): [STUDY.md](docs/STUDY.md) (decisions),
+[DESIGN.md](docs/DESIGN.md) (structure) and [TESTPLAN.md](docs/TESTPLAN.md) (tests).
+
 ## Building
 
-Needs Bebbo's `m68k-amigaos-gcc` (the Docker image `amigadev/crosstools:m68k-amigaos` has it),
-`cmake` 3.14 or newer, `patch`, `sfdc` and the AHI developer files.
+You need:
+
+- Bebbo's `m68k-amigaos-gcc` (the Docker image `amigadev/crosstools:m68k-amigaos` has it);
+- CMake 3.14 or newer, `patch` and `sfdc`;
+- the AHI developer files.
+
+Commands:
 
     git clone --recursive <this repository>
     cmake -B build -DCMAKE_TOOLCHAIN_FILE=cmake/m68k-amigaos.cmake \
           -DAHI_SDK_INCLUDE_DIR=<dir containing devices/ahi.h>
     cmake --build build -j
-    cmake --install build --prefix out        # the archive layout, drawer out/BoingTooth
+    cmake --install build --prefix out        # the archive layout, in out/BoingTooth
 
-The archive includes the firmware files of `firmware/`. BTstack (`third_party/btstack`) is never modified: the patches in
-`patches/btstack/` are applied to copies in the build tree. GitHub Actions builds every push
-(`.github/workflows/build.yml`).
+BTstack (`third_party/btstack`) is never modified: the build applies the patches in
+`patches/btstack/` to copies of the files in the build tree.
+
+GitHub Actions builds every push (`.github/workflows/build.yml`). A tag `vX.Y` creates a release
+with `BoingTooth-X.Y.lha` and `.zip`.
 
 ## License
 
-BoingTooth's own code: MPL-2.0 ([LICENSE](LICENSE)). The binaries contain BTstack (non-commercial
-use only), the Bluedroid SBC codec (Apache-2.0) and micro-ecc (BSD); their texts are shipped as
-`LICENSE.BTstack`, `LICENSE.Apache-2.0` and `LICENSE.micro-ecc`.
+- BoingTooth's own code: MPL-2.0 ([LICENSE](LICENSE)).
+- The program files also contain BTstack (non-commercial use only), the Bluedroid SBC codec
+  (Apache-2.0) and micro-ecc (BSD). Their license texts are included as `LICENSE.BTstack`,
+  `LICENSE.Apache-2.0` and `LICENSE.micro-ecc`.
+- The Bluetooth chip firmware (`firmware/*.hcd`) is not MPL-2.0. It is included without changes,
+  under the Cypress Wireless Connectivity Devices Driver EULA
+  ([firmware/LICENSE.cypress](firmware/LICENSE.cypress)), for use with Cypress chips.
 
-The Bluetooth chip firmware files (`firmware/*.hcd`) are not MPL-2.0: they are unmodified and
-distributed in object code form under the Cypress Wireless Connectivity Devices Driver EULA
-([firmware/LICENSE.cypress](firmware/LICENSE.cypress)), for use with Cypress chips.
-
-AI use: the code was written with AI assistance (Claude Code). It has been tested on real
-hardware only on a Raspberry Pi 3A+ with a PiStorm in an Amiga 500: a Bluetooth mouse, audio through AHI
-and the file exchange work. Sending a file to a phone, the file arrives but one phone answered the end
-of the transfer with "unsupported media type" (still being looked at). Keyboards, pads and the
-serial ports are not tested yet. Only measured results are listed here.
+BoingTooth was written with AI assistance (Claude Code).
