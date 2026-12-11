@@ -23,10 +23,12 @@
 #include <dos/dosasl.h>
 #include <workbench/workbench.h>
 #include <workbench/startup.h>
+#include <libraries/asl.h>
 #include <proto/exec.h>
 #include <proto/dos.h>
 #include <proto/wb.h>
 #include <proto/icon.h>
+#include <proto/asl.h>
 
 #include "obex.h"
 #include "libc_min.h"
@@ -184,9 +186,10 @@ static void free_list(char **files, ULONG n)
     FreeVec(files);
 }
 
-/* Full paths of the plain files of an AppMessage (drawers and unreadable
-   objects skipped); NULL-terminated AllocVec array, or NULL if none. */
-static char **collect_files(struct AppMessage *am, ULONG *skipped)
+/* Full paths of the plain files of a WBArg list (an AppMessage's or an ASL
+   requester's; drawers and unreadable objects skipped); NULL-terminated
+   AllocVec array, or NULL if none. */
+static char **collect_files(LONG numargs, struct WBArg *args, ULONG *skipped)
 {
     char **files;
     ULONG n = 0;
@@ -195,9 +198,9 @@ static char **collect_files(struct AppMessage *am, ULONG *skipped)
     char *path;
 
     *skipped = 0;
-    if (am->am_NumArgs <= 0)
+    if (numargs <= 0 || !args)
         return NULL;
-    files = AllocVec(((ULONG)am->am_NumArgs + 1) * sizeof(char *), MEMF_PUBLIC | MEMF_CLEAR);
+    files = AllocVec(((ULONG)numargs + 1) * sizeof(char *), MEMF_PUBLIC | MEMF_CLEAR);
     fib = AllocDosObject(DOS_FIB, NULL);
     path = AllocVec(WB_PATH_MAX, MEMF_PUBLIC);
     if (!files || !fib || !path) {
@@ -209,8 +212,8 @@ static char **collect_files(struct AppMessage *am, ULONG *skipped)
             FreeVec(path);
         return NULL;
     }
-    for (i = 0; i < am->am_NumArgs; i++) {
-        struct WBArg *wa = &am->am_ArgList[i];
+    for (i = 0; i < numargs; i++) {
+        struct WBArg *wa = &args[i];
         BPTR lk;
         BOOL isfile = FALSE;
 
@@ -251,16 +254,71 @@ static char **collect_files(struct AppMessage *am, ULONG *skipped)
     return files;
 }
 
+/* The Tools menu item chosen with no icon selected. Workbench replacements
+   (Directory Opus, Scalos) send it without the files selected in their own
+   windows: the files are then asked for with an ASL requester. Returns the
+   files as collect_files() does, or NULL; *cancelled is TRUE if the user
+   cancelled or chose nothing. AslRequest() blocks: while the requester is
+   open, a file sent to the Amiga waits until it closes. */
+static char **ask_files(BOOL *cancelled)
+{
+    struct FileRequester *fr;
+    char **files = NULL;
+    ULONG skipped;
+
+    *cancelled = FALSE;
+    if (!AslBase)
+        return NULL;
+    fr = (struct FileRequester *)AllocAslRequestTags(ASL_FileRequest,
+            ASLFR_TitleText, (ULONG)"Send to Bluetooth device",
+            ASLFR_PositiveText, (ULONG)"Send",
+            ASLFR_DoMultiSelect, TRUE,
+            ASLFR_RejectIcons, TRUE,
+            TAG_DONE);
+    if (!fr)
+        return NULL;
+    if (!AslRequest(fr, NULL)) {
+        *cancelled = TRUE;
+    } else if (fr->fr_NumArgs > 0) {
+        files = collect_files(fr->fr_NumArgs, fr->fr_ArgList, &skipped);
+    } else if (fr->fr_File && fr->fr_File[0] && fr->fr_Drawer) {
+        /* a name typed in the File field: no ArgList */
+        BPTR lk = Lock((STRPTR)fr->fr_Drawer, ACCESS_READ);
+
+        if (lk) {
+            struct WBArg wa;
+
+            wa.wa_Lock = lk;
+            wa.wa_Name = (STRPTR)fr->fr_File;
+            files = collect_files(1, &wa, &skipped);
+            UnLock(lk);
+        }
+    } else {
+        *cancelled = TRUE;                 /* OK with nothing chosen */
+    }
+    FreeAslRequest(fr);
+    return files;
+}
+
 static void send_files(struct AppMessage *am)
 {
     ULONG skipped;
     char **files;
 
     if (am->am_NumArgs <= 0) {
-        obx_ui_error("Select the files to send first, then choose this item again.");
-        return;
+        BOOL cancelled;
+
+        files = ask_files(&cancelled);
+        if (cancelled)
+            return;
+        if (!files && !AslBase) {
+            obx_ui_error("Select the files to send first, then choose this item again.");
+            return;
+        }
+        /* otherwise no files: only drawers chosen, or no memory (below) */
+    } else {
+        files = collect_files(am->am_NumArgs, am->am_ArgList, &skipped);
     }
-    files = collect_files(am, &skipped);
     if (!files) {
         obx_ui_error("Nothing to send: only files can be sent, not drawers.");
         return;

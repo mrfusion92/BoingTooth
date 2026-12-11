@@ -173,7 +173,8 @@ Return codes: 0 ok, 5 warning, 10 error, 20 the device cannot be opened.
   - Trusted devices can send files without asking. For other devices, the Amiga asks you
     first.
   - On Workbench, `SERVE` adds a **Bluetooth** AppIcon (drop files on it to send them) and two
-    items to the Tools menu.
+    items to the Tools menu. "Send to Bluetooth device..." sends the selected icons; with none
+    selected (or with a Workbench replacement such as Directory Opus) it asks for the files.
   - `SERVE` never keeps Bluetooth running: `BoingTooth STOP` still stops Bluetooth. `SERVE`
     then waits, and receives again after the next `BoingTooth START`.
 - `SEND` sends files to a paired device. `TO` is the device's name, its alias, the start of
