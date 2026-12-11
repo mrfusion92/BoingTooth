@@ -409,9 +409,12 @@ static void dt_read_uart(struct HWPlatform *p, APTR uart, APTR bt, ULONG soc_ac)
     if (cells != NULL && soc_ac != 0 && len >= soc_ac * 4UL)
         p->uart_bus = cells[soc_ac - 1];
 
-    /* arm,primecell-periphid: revision in bits 23:20 */
+    /* arm,primecell-periphid: revision in bits 23:20; kept for hw_init()'s identity check */
     if (dt_u32(uart, "arm,primecell-periphid", 0, &v))
+    {
         p->fifo_depth = (((v >> 20) & 0xFUL) < 3) ? 16 : 32;
+        p->dt_periphid = v;
+    }
 
     /* interrupts */
     cells = (const ULONG *)dt_prop(uart, "interrupts", &len);

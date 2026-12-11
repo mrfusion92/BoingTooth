@@ -326,7 +326,7 @@ BTErr hw_init(void)
 {
     struct HWPlatform *p;
     const struct HWModelEntry *entry;
-    ULONG policy, rev = 0, id0, id1;
+    ULONG policy, rev = 0, id0, id1, part;
     BTErr err;
 
     if (hw.flags & HWF_INIT)
@@ -426,13 +426,25 @@ BTErr hw_init(void)
         goto fail;
     }
 
-    /* The PL011 identity: part number 0x011 in PeriphID0/1 */
+    /*
+     * The PL011 identity: part number 0x011 in PeriphID0/1. On the BCM2711
+     * (Pi 4 B, CM4) the PrimeCell ID registers read 0 while the UART itself
+     * answers; there the UART node's arm,primecell-periphid decides, as it
+     * does for Linux. A part number other than 0 is never overridden.
+     */
     id0 = rd32le(HW_UART_REG(UART_PERIPHID0)) & 0xFFUL;
     id1 = rd32le(HW_UART_REG(UART_PERIPHID1)) & 0xFUL;
-    if (((id1 << 8) | id0) != UART_PART_PL011)
+    part = (id1 << 8) | id0;
+    if (part == 0 && p->dt_periphid != 0)
+    {
+        part = p->dt_periphid & 0xFFFUL;
+        HW_LOG(BTLOG_INFO, "PL011 ID registers read 0; device tree arm,primecell-periphid 0x%08lx used",
+               (unsigned long)p->dt_periphid);
+    }
+    if (part != UART_PART_PL011)
     {
         HW_LOG(BTLOG_ERROR, "no PL011 at 0x%08lx (part 0x%03lx)", (unsigned long)p->uart_cpu,
-               (unsigned long)((id1 << 8) | id0));
+               (unsigned long)part);
         err = BTERR_HWFAIL;
         goto fail;
     }

@@ -102,6 +102,7 @@ struct HWPlatform
     UBYTE  irq_kind; UWORD irq_number;
     UBYTE  fifo_depth;
     UBYTE  flow_wired;
+    ULONG  dt_periphid;     /* UART node arm,primecell-periphid, 0 if absent */
     ULONG  dt_max_speed;    /* bluetooth node max-speed, 0 if absent */
     ULONG  max_speed;       /* dt_max_speed, else table, else HW_BAUD_LIMIT */
     UBYTE  lpo_needed;      /* GPIO 43 GPCLK2 is the chip's LPO */
