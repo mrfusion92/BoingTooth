@@ -478,9 +478,14 @@ LONG  pad_cmd_padpatch(struct IOBTReq *req);   /* BT task */
 Static storage: `static UBYTE hid_cl_desc[HID_CLASSIC_DESC_STORAGE]`,
 `static btstack_context_callback_registration_t hid_did_req`, `static struct HidDev *hid_did_dev`.
 
-- **`void hid_cl_init(void)`** — `hid_host_init(hid_cl_desc, sizeof hid_cl_desc)`,
-  `hid_host_register_packet_handler(hid_cl_packet)`.
-- **`void hid_cl_deinit(void)`** — `hid_host_deinit()`.
+- **`void hid_cl_init(void)`** — `hid_host_deinit()` (BTstack's HID host state of the previous
+  run), `hid_host_init(hid_cl_desc, sizeof hid_cl_desc)`,
+  `hid_host_register_packet_handler(hid_cl_packet)`, `hid_cl_running = TRUE`.
+- **`void hid_cl_deinit(void)`** — `hid_cl_running = FALSE`; **no** `hid_host_deinit()`: the
+  HID host's L2CAP services stay registered while the stack goes down, and `hid_host_deinit()`
+  clears the callback a late event is sent to (the same crash at STOP was seen with HFP, P6).
+  While `!hid_cl_running`, `hid_cl_packet` declines an incoming connection
+  (`hid_host_decline_connection`) and drops every other event.
 - **`BTErr hid_cl_connect(addr)`** — `hid_dev_alloc(addr, HID_TR_CLASSIC)`, then
   `hid_host_connect(addr, HID_PROTOCOL_MODE_REPORT, &d->cid)`. On error: free, return mapped error.
   State `HDS_CONNECTING`; `op_timer` 30 s (covers paging + SDP + L2CAP; on expiry

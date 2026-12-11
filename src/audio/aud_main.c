@@ -33,6 +33,53 @@ struct AudStream aud_streams[AUD_NUM_SLOTS];
 static btstack_packet_callback_registration_t aud_hci_reg;
 static BOOL aud_up;
 
+/* ---------------------------------------------------------------------- */
+/* BTstack entry points                                                     */
+/* ---------------------------------------------------------------------- */
+
+/* BTstack's A2DP, AVRCP and HFP stay registered with L2CAP, RFCOMM and HCI
+   after aud_shutdown(), while the stack goes down: a connection that fails or
+   arrives then still produces events. Their *_deinit() would clear the
+   callbacks those events are sent to (a crash at STOP: HFP called a NULL
+   callback for a headset's failed service level connection). So BTstack is
+   reset at the next aud_init(), and until then these entry points drop the
+   events. */
+static void aud_bt_a2dp(uint8_t type, uint16_t channel, uint8_t *p, uint16_t size)
+{
+    if (aud_up)
+        aud_a2dp_packet_handler(type, channel, p, size);
+}
+
+static void aud_bt_avrcp(uint8_t type, uint16_t channel, uint8_t *p, uint16_t size)
+{
+    if (aud_up)
+        aud_avrcp_packet_handler(type, channel, p, size);
+}
+
+static void aud_bt_avrcp_target(uint8_t type, uint16_t channel, uint8_t *p, uint16_t size)
+{
+    if (aud_up)
+        aud_avrcp_target_handler(type, channel, p, size);
+}
+
+static void aud_bt_avrcp_controller(uint8_t type, uint16_t channel, uint8_t *p, uint16_t size)
+{
+    if (aud_up)
+        aud_avrcp_controller_handler(type, channel, p, size);
+}
+
+static void aud_bt_hfp(uint8_t type, uint16_t channel, uint8_t *p, uint16_t size)
+{
+    if (aud_up)
+        aud_hfp_packet_handler(type, channel, p, size);
+}
+
+static void aud_bt_sco(uint8_t type, uint16_t channel, uint8_t *p, uint16_t size)
+{
+    if (aud_up)
+        aud_hfp_sco_handler(type, channel, p, size);
+}
+
 /* HFP indicator tables (same shape as BTstack's hfp_ag_demo.c). The Amiga is
    not a phone: no call features, the indicators only keep headsets happy. */
 static hfp_ag_indicator_t aud_ag_indicators[AUD_HFP_N_AG_INDICATORS] = {
@@ -276,9 +323,16 @@ BTErr aud_init(void)
         aud_streams[i].waitq.mlh_TailPred = (struct MinNode *)&aud_streams[i].waitq.mlh_Head;
     }
 
+    /* BTstack's profile state of the previous run (see aud_bt_a2dp) */
+    hfp_ag_deinit();
+    avrcp_controller_deinit();
+    avrcp_target_deinit();
+    avrcp_deinit();
+    a2dp_source_deinit();
+
     /* A2DP source with one SBC endpoint (aud_a2dp_init_state creates it). */
     a2dp_source_init();
-    a2dp_source_register_packet_handler(aud_a2dp_packet_handler);
+    a2dp_source_register_packet_handler(aud_bt_a2dp);
     aud_a2dp_init_state();
     if (aud_a2dp.local_seid == 0) {
         AUD_LOG(BTLOG_ERROR, "no stream endpoint for A2DP");
@@ -288,11 +342,11 @@ BTErr aud_init(void)
 
     /* AVRCP: target for the keys, controller for absolute volume. */
     avrcp_init();
-    avrcp_register_packet_handler(aud_avrcp_packet_handler);
+    avrcp_register_packet_handler(aud_bt_avrcp);
     avrcp_target_init();
-    avrcp_target_register_packet_handler(aud_avrcp_target_handler);
+    avrcp_target_register_packet_handler(aud_bt_avrcp_target);
     avrcp_controller_init();
-    avrcp_controller_register_packet_handler(aud_avrcp_controller_handler);
+    avrcp_controller_register_packet_handler(aud_bt_avrcp_controller);
 
     /* HFP audio gateway. */
     aud_hfp_init_state();
@@ -304,8 +358,8 @@ BTErr aud_init(void)
     hfp_ag_init_hf_indicators(AUD_HFP_N_HF_INDICATORS, aud_hf_indicators);
     hfp_ag_init_call_hold_services(0, NULL);
     hfp_ag_set_use_in_band_ring_tone(0);
-    hfp_ag_register_packet_handler(aud_hfp_packet_handler);
-    hci_register_sco_packet_handler(aud_hfp_sco_handler);
+    hfp_ag_register_packet_handler(aud_bt_hfp);
+    hci_register_sco_packet_handler(aud_bt_sco);
 
     aud_hci_reg.callback = aud_hci_handler;
     hci_add_event_handler(&aud_hci_reg);
@@ -337,11 +391,7 @@ void aud_shutdown(void)
     aud_a2dp_shutdown();
     port_remove_listener(&aud_port_listener);
     hci_remove_event_handler(&aud_hci_reg);
-    hfp_ag_deinit();
-    avrcp_controller_deinit();
-    avrcp_target_deinit();
-    avrcp_deinit();
-    a2dp_source_deinit();
+    /* No BTstack *_deinit() here: see aud_bt_a2dp */
 }
 
 void aud_config_changed(void)

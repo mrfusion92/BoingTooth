@@ -54,6 +54,7 @@ static UBYTE    hid_did_idx = DID_NONE;
 static bd_addr_t hid_did_addr;
 static UBYTE    hid_did_buf[4][4];       /* data element bytes per attribute    */
 static UBYTE    hid_did_got;             /* bit per attribute seen              */
+static BOOL     hid_cl_running;          /* between hid_cl_init and hid_cl_deinit */
 
 static void hid_cl_timer(btstack_timer_source_t *t);
 static void hid_cl_did_pump(void);
@@ -412,6 +413,14 @@ static void hid_cl_packet(UBYTE type, UWORD channel, UBYTE *p, UWORD size)
     if (type != HCI_EVENT_PACKET || size < 3 || p[0] != HCI_EVENT_HID_META)
         return;
 
+    /* Stopped (hid_cl_deinit) while BTstack still runs: a device that connects
+       now is turned away, anything else is dropped */
+    if (!hid_cl_running) {
+        if (p[2] == HID_SUBEVENT_INCOMING_CONNECTION)
+            hid_host_decline_connection(hid_subevent_incoming_connection_get_hid_cid(p));
+        return;
+    }
+
     switch (p[2]) {
     case HID_SUBEVENT_INCOMING_CONNECTION:
         hid_cl_incoming(p);
@@ -477,13 +486,19 @@ void hid_cl_init(void)
     hid_did_count = 0;
     hid_did_busy = 0;
     hid_did_idx = DID_NONE;
+    /* BTstack's HID host is reset here, at the start, not at the stop: its
+       L2CAP services outlive hid_cl_deinit() while the stack goes down, and
+       hid_host_deinit() clears the callback that a late event would call
+       (a crash at STOP, seen with HFP). */
+    hid_host_deinit();
     hid_host_init(hid_cl_desc, sizeof hid_cl_desc);
     hid_host_register_packet_handler(hid_cl_packet);
+    hid_cl_running = TRUE;
 }
 
 void hid_cl_deinit(void)
 {
-    hid_host_deinit();
+    hid_cl_running = FALSE;             /* hid_cl_packet() ignores BTstack from now on */
     hid_did_count = 0;
     hid_did_busy = 0;
     hid_did_idx = DID_NONE;
