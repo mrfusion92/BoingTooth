@@ -36,14 +36,14 @@ With it you can use:
 
 ## Status
 
-The current release is **2.1.1** ([Releases](https://github.com/mrfusion92/BoingTooth/releases)).
+The current release is **2.2** ([Releases](https://github.com/mrfusion92/BoingTooth/releases)).
 
 The table lists only results that were actually measured.
 
 | Raspberry Pi | Result |
 |---|---|
-| 3A+ | Works (PiStorm in an Amiga 500 and an Amiga 2000). Tested: Bluetooth mouse, audio through AHI, file exchange, reconnecting a paired device. Not tested yet: keyboards, gamepads, the serial port. |
-| 4B, CM4 | Bluetooth starts and the chip works (AmigaOS 3.9, Emu68 1.1.0-beta.2; measured on a build of the fix that is in 2.1). Pairing a device is not tested yet. Needs 2.1 or newer: 2.0 stops with `no PL011 ... (part 0x000)`. |
+| 3A+ | Works (PiStorm in an Amiga 500 and an Amiga 2000). Tested: Bluetooth mouse, audio through AHI, file exchange, reconnecting a paired device, `STOP` and `START` again in the same boot (2.2). Not tested yet: keyboards, gamepads, the serial port. |
+| 4B, CM4 | Bluetooth starts and the chip works (AmigaOS 3.9, Emu68 1.1.0-beta.2; measured on a build of the fix that is in 2.1). Pairing a device is not tested yet. Needs 2.1 or newer: 2.0 stops with `no PL011 ... (part 0x000)`. `START` after `STOP` in the same boot failed up to 2.1.1 ([#3](https://github.com/mrfusion92/BoingTooth/issues/3)); 2.2 contains a fix that is not tested yet on these models. |
 | 3B, 3B+, Zero 2 W | Not tested. |
 
 If you test a model or a device type marked "not tested", please report the result in an
@@ -217,8 +217,11 @@ comments is in [install/btserial.config](install/btserial.config).
 
 - Up to 2.1, `BoingTooth START` (with or without `WAIT`) does not return if the start fails at
   once, and the process may stay in memory until a reset
-  ([#1](https://github.com/mrfusion92/BoingTooth/issues/1)). 2.1.1 contains a fix that is not
-  tested yet in that case.
+  ([#1](https://github.com/mrfusion92/BoingTooth/issues/1)). 2.1.1 and later contain a fix that
+  is not tested yet in that case.
+- Up to 2.1.1, `BoingTooth START` after `BoingTooth STOP` in the same boot fails
+  ([#3](https://github.com/mrfusion92/BoingTooth/issues/3)), and `STOP` can crash when a paired
+  headset connects or fails to connect at that moment. Both are fixed in 2.2 (tested on a Pi 3A+).
 - When a file is sent to a phone, the file arrives, but one phone reported "unsupported media
   type" at the end of the transfer.
 
