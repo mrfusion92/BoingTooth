@@ -46,6 +46,7 @@ void  port_uart_force_baud(ULONG baud);         /* hunt: local rate only */
 ULONG port_uart_baud(void);
 ULONG port_uart_rx_wait_ms(ULONG now);          /* age of an incomplete multi-byte read, 0 if none */
 void  port_uart_set_park(BOOL enable);          /* park at next close (shared line, healthy link) */
+UWORD port_uart_take_bad_types(UBYTE *last);    /* invalid H4 packet types since the last call */
 
 /* port_control.c */
 const btstack_control_t *port_control_instance(void);

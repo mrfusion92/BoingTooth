@@ -29,6 +29,7 @@
 #define CMD_BRINGUP_MS      5000
 #define RX_STALL_MS         500
 #define RX_RESYNC_WINDOW_MS 10000
+#define BRINGUP_RESYNC_MS   250     /* bring-up: at most one re-open for bad H4 types per this */
 #define STOP_TIMEOUT_MS     3000
 #define FALLBACK_RESTART_MS 250
 #define FLUSH_PERIOD_MS     1000
@@ -44,7 +45,7 @@ static void (*fault_handler)(UBYTE fault, UBYTE code);
 
 static UBYTE  pending_fault, pending_code;
 static BOOL   fault_pending, fault_latch;
-static ULONG  t_poweron, t_last_flush, t_last_stack, resync_t, stop_t;
+static ULONG  t_poweron, t_last_flush, t_last_stack, resync_t, stop_t, bad_type_t;
 static BOOL   got_event, hunting, stopping, version_pending, fw_version_read;
 static BOOL   reopening, park_want, park_allowed, fallback_restart, resynced_once;
 static ULONG  hunt_list[MAX_HUNT];
@@ -95,8 +96,18 @@ static void sup_event_handler(uint8_t type, uint16_t channel, uint8_t *p, uint16
         return;
     now = port_time_ms();
 
-    if (hci_event_packet_get_type(p) < BTSTACK_EVENT_FIRST)
+    /* An answer from the controller: only these count. A misframed byte
+       stream can yield other well-formed events (issue #3: a stray 0x01
+       event in every HCI_Reset answer), which must not stop the baud hunt. */
+    switch (hci_event_packet_get_type(p)) {
+    case HCI_EVENT_COMMAND_COMPLETE:
+    case HCI_EVENT_COMMAND_STATUS:
+    case HCI_EVENT_HARDWARE_ERROR:
         got_event = TRUE;
+        break;
+    default:
+        break;
+    }
 
     switch (hci_event_packet_get_type(p)) {
     case HCI_EVENT_COMMAND_COMPLETE: {
@@ -291,6 +302,8 @@ static void sup_house(btstack_timer_source_t *t)
     BOOL bringup = (st == PORT_STATE_STARTING || st == PORT_STATE_FIRMWARE || st == PORT_STATE_CONFIG);
     UWORD op = 0;
     ULONG age;
+    UWORD bad;
+    UBYTE bad_last = 0;
 
     (void)t;
 
@@ -323,17 +336,35 @@ static void sup_house(btstack_timer_source_t *t)
                 port_sup_fault(PORT_FAULT_CMD_TIMEOUT, (UBYTE)(op >> 10));
             }
         }
-        if (port_uart_rx_wait_ms(now) > RX_STALL_MS) {
+        bad = port_uart_take_bad_types(&bad_last);
+        if (bad != 0 && hs == HCI_STATE_INITIALIZING) {
+            /* Bring-up: H4 reads the answers at a wrong offset. A re-open puts it
+               back on a packet boundary; BTstack resends the command. Not a
+               fault: the init timeout still bounds it. */
+            if (btstack_time_delta(now, bad_type_t) >= (int32_t)BRINGUP_RESYNC_MS) {
+                BT_LOG(BTLOG_WARN, BTMOD_PORT, "%u invalid H4 packet type(s), last 0x%02x: resynchronising",
+                       (unsigned)bad, (unsigned)bad_last);
+                port_info.rx_resyncs++;
+                bad_type_t = now;
+                sup_reopen(0);
+            }
+        } else if (bad != 0 || port_uart_rx_wait_ms(now) > RX_STALL_MS) {
             if (resynced_once && btstack_time_delta(now, resync_t) < (int32_t)RX_RESYNC_WINDOW_MS) {
                 port_sup_fault(PORT_FAULT_RX_DESYNC, 0);
             } else {
-                BT_LOG(BTLOG_WARN, BTMOD_PORT, "RX stalled inside a packet: resynchronising");
+                if (bad != 0)
+                    BT_LOG(BTLOG_WARN, BTMOD_PORT, "%u invalid H4 packet type(s), last 0x%02x: resynchronising",
+                           (unsigned)bad, (unsigned)bad_last);
+                else
+                    BT_LOG(BTLOG_WARN, BTMOD_PORT, "RX stalled inside a packet: resynchronising");
                 port_info.rx_resyncs++;
                 resynced_once = TRUE;
                 resync_t = now;
                 sup_reopen(0);
             }
         }
+    } else {
+        port_uart_take_bad_types(NULL);     /* hunting re-opens anyway; off: nothing to fix */
     }
 
     if (st == PORT_STATE_WORKING && hs == HCI_STATE_WORKING && !hunting && !version_pending &&
@@ -401,6 +432,7 @@ void port_sup_transport_opened(void)
     if (reopening)
         return;
     t_poweron = port_time_ms();
+    bad_type_t = t_poweron - BRINGUP_RESYNC_MS;
     got_event = FALSE;
     hunting = FALSE;
     hunt_index = 0;

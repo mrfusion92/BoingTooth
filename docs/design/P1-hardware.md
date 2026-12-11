@@ -106,6 +106,8 @@ Emu68-tools (`michalsc/*`, clones in the scratchpad):
 Linux, device trees, firmware:
 - [L1] `drivers/gpio/gpio-raspberrypi-exp.c` (scratchpad `rpiexp.c`): expander pin = offset + 128,
   first value word is the status (0 = OK) for GET/SET_GPIO_STATE and GET/SET_GPIO_CONFIG.
+  `drivers/firmware/raspberrypi.c` checks only the answer code of the buffer (`buf[1]`); the
+  tag's response bit (bit 31 of its length word) is never read (rpi-6.6.y, read 2026-12-11).
 - [L2] `include/soc/bcm2835/raspberrypi-firmware.h`: tags 0x00010002 revision, 0x00010003 MAC,
   0x00010004 serial, 0x00030001/0x00038001 clock state, 0x00030002/0x00038002 clock rate,
   0x00030041/0x00038041 GPIO state, 0x00030043/0x00038043 GPIO config, 0x00060001 DMA channels;
@@ -783,10 +785,14 @@ ALT3 input.
 ### 8.1 Lines
 
 - `HW_PWR_EXPANDER`: `hw_mbox_exp_set(pin, level)` with tag 0x00038041, value `128 + pin` (L1;
-  **not** `MB_SetGPIOState(128 + pin, …)`, which would give 256 + pin, T1). Success = mailbox OK
-  and status word 0. If the status is not 0, the line may be configured as input: read its config
+  **not** `MB_SetGPIOState(128 + pin, …)`, which would give 256 + pin, T1). Success = answer
+  code OK and status word 0; the tag's response bit is not required for the GPIO tags (L1). On
+  the CM4 and the Pi 4 B a set took effect while its answer failed that bit check (issue #3).
+  Otherwise: read the pin back with 0x00030041 (up to 3 tries, 1 ms apart) and accept the set if
+  it shows the wanted state. Still not: the line may be configured as input, so read its config
   (0x00030043) and set it as output with the existing polarity and the wanted state (0x00038043),
-  as Linux does for `direction_output` (L1); then read back with 0x00030041.
+  as Linux does for `direction_output` (L1); then read back again. Every failed call logs the
+  answer code, the tag length word and the status.
 - `HW_PWR_SOCGPIO`: `hw_gpio_write(pin, level)` then `hw_gpio_set_function(pin, OUTPUT)` (level
   before function, no glitch).
 - Level = `on ^ !active_high`.
@@ -1237,6 +1243,8 @@ Generic: `static BOOL hw_mbox_tag(ULONG tag, ULONG *val, UWORD n_in, UWORD n_buf
 `[size, 0, tag, n_buf×4, 0, val[0..n_buf-1], 0]` in a stack buffer (host order;
 `MB_RawCommand` converts, T1), calls `MB_RawCommand`, and succeeds if `cmd[0] != 0xFFFFFFFF`,
 `cmd[1] == 0x80000000` and `cmd[4] & 0x80000000`; copies the response values back into `val`.
+The expander functions use the same call without the `cmd[4]` check (§8.1); the request puts
+128 + pin in the status word, so status 0 also shows that the firmware wrote the answer.
 
 | Function | Behaviour |
 |---|---|
@@ -1249,8 +1257,9 @@ Generic: `static BOOL hw_mbox_tag(ULONG tag, ULONG *val, UWORD n_in, UWORD n_buf
 | `BOOL hw_mbox_set_clock_rate(ULONG id, ULONG hz, ULONG *actual)` | 0x00038002, skip_turbo 0. |
 | `BOOL hw_mbox_get_dma_channels(ULONG *mask)` | 0x00060001. |
 | `BOOL hw_mbox_exp_get(UBYTE pin, ULONG *state)` | 0x00030041 with 128 + pin; status word must be 0. |
-| `BOOL hw_mbox_exp_set(UBYTE pin, ULONG state)` | 0x00038041; status 0; else config path of §8.1. |
+| `BOOL hw_mbox_exp_set(UBYTE pin, ULONG state)` | 0x00038041; status 0; else read-back, then config path and read-back of §8.1. |
 | `static BOOL hw_mbox_exp_set_output(UBYTE pin, ULONG state)` | 0x00030043 then 0x00038043 (direction 1, polarity kept, term 0). |
+| `static BOOL hw_mbox_exp_readback(UBYTE pin, ULONG want)` | 0x00030041 up to 3 times, 1 ms apart; TRUE when the pin reads `want`. |
 
 ### 14.5 `hw_time.c`
 

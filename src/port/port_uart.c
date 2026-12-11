@@ -25,6 +25,9 @@ static BOOL   is_open, park_enabled;
 static UWORD  rx_len;                   /* outstanding read length, 0 = none */
 static ULONG  rx_since;
 static BOOL   rx_is_type;               /* the outstanding read is a packet type byte */
+static UBYTE *rx_buf;                   /* buffer of the outstanding read */
+static UWORD  bad_types;                /* packet type bytes the controller never sends */
+static UBYTE  bad_type_last;
 static BOOL   tx_busy;
 static BOOL   parking;
 static BOOL   park_cmd_active, park_cmd_done;
@@ -38,8 +41,21 @@ static void pu_hw_received(void)
         rx_len = 0;
         return;
     }
-    if (rx_is_type)
-        port_info.rx_packets++;
+    if (rx_is_type) {
+        UBYTE t = rx_buf != NULL ? rx_buf[0] : HCI_EVENT_PACKET;
+
+        /* A controller sends ACL, SCO and events only. Anything else means H4
+           is out of step with the byte stream; H4 drops it and reads the next
+           byte as a type, which can lock onto the same wrong offset in every
+           answer (issue #3): the supervisor re-opens the transport. */
+        if (t == HCI_ACL_DATA_PACKET || t == HCI_SCO_DATA_PACKET || t == HCI_EVENT_PACKET) {
+            port_info.rx_packets++;
+        } else {
+            if (bad_types != 0xFFFF)
+                bad_types++;
+            bad_type_last = t;
+        }
+    }
     rx_len = 0;
     if (block_received != NULL)
         block_received();
@@ -136,6 +152,8 @@ static int pu_open(void)
     }
     is_open = TRUE;
     rx_len = 0;
+    rx_buf = NULL;
+    bad_types = 0;
     tx_busy = FALSE;
     parking = FALSE;
     port_info.baud_current = baud_now;
@@ -193,6 +211,7 @@ static int pu_set_flowcontrol(int flowcontrol)
 static void pu_receive_block(uint8_t *buffer, uint16_t len)
 {
     rx_len = len;
+    rx_buf = buffer;
     rx_since = port_time_ms();
     rx_is_type = (len == 1);
     hw_uart_receive_block(buffer, len);
@@ -297,4 +316,14 @@ ULONG port_uart_rx_wait_ms(ULONG now)
 void port_uart_set_park(BOOL enable)
 {
     park_enabled = enable;
+}
+
+UWORD port_uart_take_bad_types(UBYTE *last)
+{
+    UWORD n = bad_types;
+
+    bad_types = 0;
+    if (last != NULL)
+        *last = bad_type_last;
+    return n;
 }

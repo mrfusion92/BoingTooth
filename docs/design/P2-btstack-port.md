@@ -377,6 +377,7 @@ void  port_uart_force_baud(ULONG baud);     /* hunt: local rate only */
 ULONG port_uart_baud(void);
 ULONG port_uart_rx_wait_ms(ULONG now);      /* age of an incomplete multi-byte read, 0 if none */
 void  port_uart_set_park(BOOL enable);      /* park at next close (shared line, healthy link) */
+UWORD port_uart_take_bad_types(UBYTE *last); /* invalid H4 packet types since the last call */
 
 /* port_control.c */
 const btstack_control_t *port_control_instance(void);
@@ -558,12 +559,13 @@ static UBYTE  park_rx[8];
 
 | Function | Behaviour |
 |---|---|
-| `static void pu_hw_received(void)` | From `hw_service()` on the BT task. If `parking`: park code. Else `rx_len = 0`; if the completed block was an H4 packet-type byte, `port_info.rx_packets++`; `block_received()` (H4 then calls `receive_block` again — P1 queues it; never recursion, §12.4). |
+| `static void pu_hw_received(void)` | From `hw_service()` on the BT task. If `parking`: park code. Else `rx_len = 0`; if the completed block was an H4 packet-type byte: ACL, SCO or event → `port_info.rx_packets++`; any other value (a controller never sends it: H4 is out of step with the byte stream) → `bad_types++`, `bad_type_last = byte`; `block_received()` (H4 then calls `receive_block` again — P1 queues it; never recursion, §12.4). |
 | `static void pu_hw_sent(void)` | If `parking`: park code. Else `tx_busy = FALSE`; `block_sent()`. |
 | `ULONG port_uart_preflight(void)` | Before any power-on: `hw_uart_open(115200)`; for `r` in {3000000, 2000000, 1500000, 1000000, 921600, 460800, 230400}: if `hw_uart_set_baud(r) == BTERR_OK` remember the first (highest) one and stop; `hw_uart_set_baud(115200)`; `hw_uart_close()`. Returns the rate found (115200 if none). Requires R1.4. |
 | `void port_uart_force_baud(ULONG b)` | Hunt only: `hw_uart_set_baud(b)`, `baud_now = b`. Does not notify listeners (the stack is not up). |
 | `ULONG port_uart_rx_wait_ms(ULONG now)` | `rx_len > 1 ? now − rx_since : 0`. H4 asks for 1 byte while idle (packet type, `hci_transport_h4.c:185-189`); a pending read of more than 1 byte means the chip is in the middle of a packet. |
 | `void port_uart_set_park(BOOL e)` | Set by the supervisor when the power line is shared and the link is healthy. |
+| `UWORD port_uart_take_bad_types(UBYTE *last)` | Returns `bad_types` and the last bad value, and clears the count (also cleared at `open`). |
 | `static void pu_park(void)` | Best effort, ≤ 100 ms, synchronous: `parking = TRUE`; if TX idle, send the prebuilt H4 command `01 18 FC 06 00 00 00 C2 01 00` (Broadcom Update_UART_Baud_Rate, 115200; same encoding as `chipset_set_baudrate_command`, `btstack_chipset_bcm.c:86-93`); pump `hw_service(Wait(hw_signals() | timer))` with a 100 ms `port_delay`-style timer until the send completed and a 7-byte reply arrived or the time ran out; then `hw_uart_set_baud(115200)`, `baud_now = 115200`, `parking = FALSE`. Failure is only logged; the baud hunt covers it at the next power-on. |
 
 ### 5.5 `port_control.c` — chip power (`btstack_control_t`)
@@ -659,7 +661,7 @@ static ULONG  stop_t, snoop_flush_t;
 | `BTErr port_sup_init(void)` | `hci_cb.callback = sup_event_handler; hci_add_event_handler(&hci_cb)`; start `house` (100 ms, re-added every time). |
 | `void port_sup_shutdown(void)` | `btstack_run_loop_remove_timer(&house)`, `(&fault_tmr)`. (BTstack has no `hci_remove_event_handler` for this list; `hci_close()` drops the stack.) |
 | `void port_sup_transport_opened(void)` | `t_poweron = now; got_event = FALSE; hunting = FALSE; hunt_index = 0; version_pending = FALSE; fw_version_read = FALSE`; `port_uart_set_park(FALSE)`. |
-| `static void sup_event_handler(uint8_t type, uint16_t ch, uint8_t *p, uint16_t size)` | Only `HCI_EVENT_PACKET`. Every HCI event sets `got_event`, `t_last_event`. Cases: **`HCI_EVENT_COMMAND_COMPLETE`** — opcode `HCI_OPCODE_HCI_RESET` during a hunt: hunt succeeded at the current rate (log, `hunting = FALSE`); `HCI_OPCODE_HCI_READ_LOCAL_VERSION_INFORMATION`: if `!fw_version_read && state <= STARTING` → `port_chipset_local_version(p)`, else store `fw_*` fields; `HCI_OPCODE_HCI_READ_BD_ADDR` → `port_chipset_bd_addr(p)`; opcode `0xFC1C` → `port_info.sco_route_status = status`; opcode `0xFC18` with status ≠ 0 → log (the next command will fail and the watchdog acts). **`HCI_EVENT_HARDWARE_ERROR`** → `port_info.hw_errors++`, `last_fault = HW_ERROR`, code (P3's callback does the recovery). **`BTSTACK_EVENT_STATE`** → `HCI_STATE_WORKING`: state WORKING, `bringup_ms = now − t_poweron`, `port_control_note_working()`, `port_uart_set_park(port_info.power_shared)`, `version_pending = TRUE` (post-firmware version read in housekeeping, §6.2); `HCI_STATE_HALTING`: state HALTING; `HCI_STATE_OFF`: state OFF unless GAVEUP/FATAL; if `stopping` → `port_runloop_request_exit()`. **`BTSTACK_EVENT_POWERON_FAILED`** → log; if `stopping` exit. |
+| `static void sup_event_handler(uint8_t type, uint16_t ch, uint8_t *p, uint16_t size)` | Only `HCI_EVENT_PACKET`. Command Complete, Command Status and Hardware Error set `got_event` (an answer of the controller); other events do not, since a misframed byte stream can yield well-formed events that must not stop the baud hunt (issue #3). Cases: **`HCI_EVENT_COMMAND_COMPLETE`** — opcode `HCI_OPCODE_HCI_RESET` during a hunt: hunt succeeded at the current rate (log, `hunting = FALSE`); `HCI_OPCODE_HCI_READ_LOCAL_VERSION_INFORMATION`: if `!fw_version_read && state <= STARTING` → `port_chipset_local_version(p)`, else store `fw_*` fields; `HCI_OPCODE_HCI_READ_BD_ADDR` → `port_chipset_bd_addr(p)`; opcode `0xFC1C` → `port_info.sco_route_status = status`; opcode `0xFC18` with status ≠ 0 → log (the next command will fail and the watchdog acts). **`HCI_EVENT_HARDWARE_ERROR`** → `port_info.hw_errors++`, `last_fault = HW_ERROR`, code (P3's callback does the recovery). **`BTSTACK_EVENT_STATE`** → `HCI_STATE_WORKING`: state WORKING, `bringup_ms = now − t_poweron`, `port_control_note_working()`, `port_uart_set_park(port_info.power_shared)`, `version_pending = TRUE` (post-firmware version read in housekeeping, §6.2); `HCI_STATE_HALTING`: state HALTING; `HCI_STATE_OFF`: state OFF unless GAVEUP/FATAL; if `stopping` → `port_runloop_request_exit()`. **`BTSTACK_EVENT_POWERON_FAILED`** → log; if `stopping` exit. |
 | `static void sup_house(btstack_timer_source_t *t)` | Every 100 ms (§6.4–§6.6): init timeout, baud hunt, command watchdog, RX-stall watchdog, post-firmware version read (`hci_can_send_command_packet_now()` → `hci_send_cmd(&hci_read_local_version_information)`, `fw_version_read = TRUE`), stop timeout, snoop flush every 1 s, stack high-water every 10 s. Re-adds itself. |
 | `void port_sup_fault(UBYTE f, UBYTE code)` | Records `last_fault`, `faults++`; if a fault is already pending or the state is OFF/HALTING/GAVEUP/FATAL, ignores it; else `pending_* = …`, arms `fault_tmr` at 0 ms (so the handler never runs inside a BTstack call chain). |
 | `static void sup_fault_fire(btstack_timer_source_t *t)` | If a fault handler is set (P3): `handler(f, code)` — P3 runs its RECOVERING path (`hci_power_control(OFF)` then ON). If none: `hci_power_control(HCI_POWER_OFF)` and, at OFF, `hci_power_control(HCI_POWER_ON)` after 250 ms (fallback so P2 is testable alone, F5 P2-T1). If the fault happened during bring-up after a baud change (`baud_current != 115200` or `baud_main != 0` and state ≥ STARTING): `port_chipset_step_down()` first. |
@@ -753,7 +755,7 @@ BTstack's `hci.c` drives the HCI sequence; P2 hooks in at the marked points. Sub
 | 3 | `chipset.init()` → `pcs_init` | P2 | `hci.c:6022-6024` |
 | 4 | transport init/open → `port_uart` open at 115200 (`hw_uart_open`) | BTstack H4 → P2 | `hci_transport_h4.c:461-505` |
 | 5 | `HCI_Reset`, resent every 200 ms until Command Complete | BTstack | `hci.c:2018-2026`, `:1943-1948` |
-| 5a | no HCI event within 1000 ms → **baud hunt** (§6.4) | P2 supervisor | — |
+| 5a | no Command Complete / Command Status / Hardware Error within 1000 ms → **baud hunt** (§6.4) | P2 supervisor | — |
 | 6 | `HCI_Read_Local_Version` → P2 picks chip, main rate, writes `baudrate_main` | BTstack / P2 | `hci.c:2027-2030`, `:3256-3271` |
 | 7 | `HCI_Read_Local_Name` | BTstack | `hci.c:2067-2077` |
 | 8 | `0xFC18` (main rate) at 115200; Command Complete; host UART → main | BTstack + `port_uart.set_baudrate` | `hci.c:2079-2109`, `:2762-2771` |
@@ -794,7 +796,7 @@ Why: on a shared power line (3A+) the chip is never switched off; after an uncle
 it can still run at the old main rate. HCI_Reset at 115200 is then garbage to it.
 
 ```
-transport opened ──1000 ms without any HCI event──▶ HUNT(i = 0)
+transport opened ──1000 ms without an answer (Command Complete/Status, Hardware Error)──▶ HUNT(i = 0)
 HUNT(i): port_uart_force_baud(list[i]); hunt_t = now; BTstack keeps resending HCI_Reset (200 ms)
    ├─ Command Complete (any) ──▶ hunting = FALSE; bring-up continues at list[i]
    │      (BTstack then sends Read_Local_Version, Read_Local_Name and, if a main rate is set,
@@ -819,6 +821,7 @@ instance pointer saved at `port_init`), which leaves `hci.c` untouched and reset
 | No reply | baud hunt exhausted | `PORT_FAULT_NO_REPLY` |
 | Command watchdog | a command without Complete/Status for > 2 s (WORKING) or > 5 s (bring-up); `HCI_Reset` in substate W4_SEND_RESET excluded (BTstack resends it) | `PORT_FAULT_CMD_TIMEOUT`, code = OGF |
 | RX stall | `port_uart_rx_wait_ms() > 500` (a multi-byte read pending: chip stopped mid-packet, or desync) | first time: H4 resync (transport close/open, `rx_resyncs++`); second time within 10 s: `PORT_FAULT_RX_DESYNC` |
+| Bad H4 type | `port_uart_take_bad_types() != 0`: a packet-type byte the controller never sends. Stray bytes at open can make H4 read every HCI_Reset answer one byte late; BTstack's resend every 200 ms keeps it there, below the 500 ms stall limit (issue #3) | bring-up (`HCI_STATE_INITIALIZING`): H4 resync, at most one per 250 ms, no fault (the init timeout bounds it); WORKING: as RX stall |
 | HCI Hardware Error | event 0x10 | counted only; P3's callback (`hci_set_hardware_error_callback`, P3 issue 6) recovers |
 | UART open failure | `hw_uart_open` error | BTstack emits `POWERON_FAILED`; counted as a failed bring-up |
 | User | `port_force_recovery()` | `PORT_FAULT_USER` |

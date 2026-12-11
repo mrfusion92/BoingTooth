@@ -20,13 +20,24 @@ static APTR MailboxBase;
 #define MB_MAX_VALUES   6
 #define MB_BUF_WORDS    (6 + MB_MAX_VALUES)
 
+/* Words of the last answer, for the log when an expander call fails */
+static ULONG mb_last_code, mb_last_resp;
+
 /* One tag. val[0 .. n_in-1] are the request words; n_buf is the size of the
    value buffer in words (at least n_in); on success val[0 .. n_buf-1] hold the
-   response. Host byte order in and out: mailbox.resource converts. */
-static BOOL hw_mbox_tag(ULONG tag, ULONG *val, UWORD n_in, UWORD n_buf)
+   response. Host byte order in and out: mailbox.resource converts.
+   need_resp_bit: the tag's response bit (bit 31 of its length word) must be
+   set. The GPIO tags do not ask for it: Linux (raspberrypi.c) checks only the
+   answer code of the buffer and the status word of the value, and on the CM4
+   and the Pi 4 B a SET of an expander pin took effect while the answer failed
+   the bit check (issue #3). */
+static BOOL hw_mbox_call(ULONG tag, ULONG *val, UWORD n_in, UWORD n_buf, BOOL need_resp_bit)
 {
     ULONG buf[MB_BUF_WORDS];
     UWORD i;
+
+    mb_last_code = 0;
+    mb_last_resp = 0;
 
     if (MailboxBase == NULL || n_buf > MB_MAX_VALUES || n_in > n_buf)
         return FALSE;
@@ -42,13 +53,23 @@ static BOOL hw_mbox_tag(ULONG tag, ULONG *val, UWORD n_in, UWORD n_buf)
 
     MB_RawCommand(buf);
 
-    if (buf[0] == MB_ERROR_PARSE || buf[1] != MB_RESPONSE_OK || !(buf[4] & MB_TAG_RESPONSE))
+    mb_last_code = (buf[0] == MB_ERROR_PARSE) ? MB_ERROR_PARSE : buf[1];
+    mb_last_resp = buf[4];
+
+    if (buf[0] == MB_ERROR_PARSE || buf[1] != MB_RESPONSE_OK)
+        return FALSE;
+    if (need_resp_bit && !(buf[4] & MB_TAG_RESPONSE))
         return FALSE;
 
     for (i = 0; i < n_buf; i++)
         val[i] = buf[5 + i];
 
     return TRUE;
+}
+
+static BOOL hw_mbox_tag(ULONG tag, ULONG *val, UWORD n_in, UWORD n_buf)
+{
+    return hw_mbox_call(tag, val, n_in, n_buf, TRUE);
 }
 
 BOOL hw_mbox_open(void)
@@ -172,7 +193,24 @@ BOOL hw_mbox_get_dma_channels(ULONG *mask)
 }
 
 /* ---- GPIO expander (pin = 128 + offset). The first value word of every
-   answer is the firmware status, 0 = OK. ---- */
+   answer is the firmware status, 0 = OK; the request puts 128 + pin there, so
+   0 also shows that the firmware wrote the answer. ---- */
+
+/* One expander tag: answer code OK and status 0. val[0] then holds the
+   status, or the request word if the firmware did not write the answer. */
+static BOOL hw_mbox_exp_call(ULONG tag, ULONG *val, UWORD n_in, UWORD n_buf)
+{
+    if (!hw_mbox_call(tag, val, n_in, n_buf, FALSE))
+        return FALSE;
+
+    return val[0] == 0;
+}
+
+static void hw_mbox_exp_log_fail(const char *what, UBYTE pin, ULONG status)
+{
+    HW_LOG(BTLOG_WARN, "mailbox: %s of expander pin %u failed: answer 0x%08lx, tag length 0x%08lx, status 0x%08lx",
+           what, (unsigned)pin, (unsigned long)mb_last_code, (unsigned long)mb_last_resp, (unsigned long)status);
+}
 
 BOOL hw_mbox_exp_get(UBYTE pin, ULONG *state)
 {
@@ -180,10 +218,7 @@ BOOL hw_mbox_exp_get(UBYTE pin, ULONG *state)
 
     v[0] = MB_EXPANDER_BASE + pin;
     v[1] = 0;
-    if (!hw_mbox_tag(MBTAG_GET_GPIO_STATE, v, 1, 2))
-        return FALSE;
-
-    if (v[0] != 0)
+    if (!hw_mbox_exp_call(MBTAG_GET_GPIO_STATE, v, 1, 2))
         return FALSE;
 
     *state = v[1] & 1UL;
@@ -199,8 +234,11 @@ static BOOL hw_mbox_exp_set_output(UBYTE pin, ULONG state)
 
     g[0] = MB_EXPANDER_BASE + pin;
     g[1] = g[2] = g[3] = g[4] = 0;
-    if (!hw_mbox_tag(MBTAG_GET_GPIO_CONFIG, g, 1, 5) || g[0] != 0)
+    if (!hw_mbox_exp_call(MBTAG_GET_GPIO_CONFIG, g, 1, 5))
+    {
+        hw_mbox_exp_log_fail("GET_GPIO_CONFIG", pin, g[0]);
         return FALSE;
+    }
 
     s[0] = MB_EXPANDER_BASE + pin;
     s[1] = MB_GPIO_DIR_OUTPUT;
@@ -208,25 +246,58 @@ static BOOL hw_mbox_exp_set_output(UBYTE pin, ULONG state)
     s[3] = 0;                               /* no termination */
     s[4] = 0;
     s[5] = state ? 1UL : 0UL;
-    if (!hw_mbox_tag(MBTAG_SET_GPIO_CONFIG, s, 6, 6))
+    if (!hw_mbox_exp_call(MBTAG_SET_GPIO_CONFIG, s, 6, 6))
+    {
+        hw_mbox_exp_log_fail("SET_GPIO_CONFIG", pin, s[0]);
         return FALSE;
+    }
 
-    return s[0] == 0;
+    return TRUE;
+}
+
+/* TRUE if the pin reads back as want (a few tries: the firmware drives the
+   expander over I2C) */
+static BOOL hw_mbox_exp_readback(UBYTE pin, ULONG want)
+{
+    ULONG back;
+    UBYTE i;
+
+    for (i = 0; i < 3; i++)
+    {
+        if (i != 0)
+            hw_delay_us(1000);
+        if (hw_mbox_exp_get(pin, &back) && back == want)
+            return TRUE;
+    }
+
+    return FALSE;
 }
 
 BOOL hw_mbox_exp_set(UBYTE pin, ULONG state)
 {
+    ULONG want = state ? 1UL : 0UL;
     ULONG v[2];
-    ULONG back;
 
     v[0] = MB_EXPANDER_BASE + pin;
-    v[1] = state ? 1UL : 0UL;
-    if (hw_mbox_tag(MBTAG_SET_GPIO_STATE, v, 2, 2) && v[0] == 0)
+    v[1] = want;
+    if (hw_mbox_exp_call(MBTAG_SET_GPIO_STATE, v, 2, 2))
         return TRUE;
 
-    if (!hw_mbox_exp_set_output(pin, state))
-        return FALSE;
+    hw_mbox_exp_log_fail("SET_GPIO_STATE", pin, v[0]);
+
+    /* The pin may show the new state although the answer did not say so */
+    if (hw_mbox_exp_readback(pin, want))
+    {
+        HW_LOG(BTLOG_INFO, "mailbox: expander pin %u reads %lu: set accepted", (unsigned)pin, (unsigned long)want);
+        return TRUE;
+    }
+
+    hw_mbox_exp_set_output(pin, want);
 
     /* Read back: the line must show what was asked */
-    return hw_mbox_exp_get(pin, &back) && back == (state ? 1UL : 0UL);
+    if (hw_mbox_exp_readback(pin, want))
+        return TRUE;
+
+    HW_LOG(BTLOG_WARN, "mailbox: expander pin %u does not read %lu after the set", (unsigned)pin, (unsigned long)want);
+    return FALSE;
 }
