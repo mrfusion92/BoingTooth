@@ -330,7 +330,11 @@ static void dev_beginio(REGARG(struct IOBTReq *io, "a1"), REGARG(struct DevBase 
     }
 
     if (cmd == BTCMD_RESIDENT) {
+        /* Under Forbid: the run state it reads cannot change before its PutMsg, and a
+           stack it starts runs only after the request is in the port. */
+        Forbid();
         ctrl_resident_front(io);
+        Permit();
         return;
     }
 

@@ -239,14 +239,18 @@ static void dev_task_entry(void)
     struct DevBase *db = DevBase;
     struct Task *me = FindTask(NULL);
     BTErr err = BT_OK;
-    BYTE portsig;
+    BYTE portsig, ctlsig;
 
     paint_stack();
     db->db_Task = (struct Process *)me;
-    db->db_CtlSig = AllocSignal(-1);
+    ctlsig = AllocSignal(-1);
+    db->db_CtlSig = ctlsig;
     portsig = AllocSignal(-1);
-    if (db->db_CtlSig < 0 || portsig < 0) {
+    if (ctlsig < 0 || portsig < 0) {
         err = BTERR_NOMEM;
+        db->db_LastError = err;
+        db->db_RunState = BTRUN_FAILED;
+        dispatch_fail_all(err);
     } else {
         Forbid();
         db->db_Port.mp_SigBit = (UBYTE)portsig;
@@ -260,9 +264,12 @@ static void dev_task_entry(void)
             err = stack_run_once();
             complete_stop_requests();
             if (err != BT_OK) {
+                /* Logged first: from FAILED on, a caller may start the next process
+                   (dev_stack_start), so nothing between here and the exit waits
+                   before this run's requests are answered. */
+                BT_LOG(BTLOG_ERROR, BTMOD_DEV, "start failed: %s", err_name(err));
                 db->db_LastError = err;
                 db->db_RunState = BTRUN_FAILED;
-                BT_LOG(BTLOG_ERROR, BTMOD_DEV, "start failed: %s", err_name(err));
                 dispatch_fail_all(err);
                 break;
             }
@@ -278,34 +285,38 @@ static void dev_task_entry(void)
             break;
         }
     }
-    if (err != BT_OK) {
-        db->db_LastError = err;
-        db->db_RunState = BTRUN_FAILED;
-        dispatch_fail_all(err);
-    }
 
     /* The exit is atomic with respect to Open/Close/Expunge: nothing runs from
-       our segment after the return (DOS cleans the process up). */
+       our segment after the return (DOS cleans the process up). Once the run
+       state is FAILED, an opener or BTCMD_RESIDENT may already have started the
+       next process (dev_stack_start): the shared state is then that process's,
+       and this one frees only its own signals. */
     Forbid();
-    db->db_Restart = 0;
-    db->db_Port.mp_Flags = PA_IGNORE;
-    db->db_Port.mp_SigTask = NULL;
     if (portsig >= 0)
         FreeSignal(portsig);
-    if (db->db_CtlSig >= 0)
-        FreeSignal(db->db_CtlSig);
-    db->db_CtlSig = -1;
-    if (db->db_RunState != BTRUN_FAILED)
-        db->db_RunState = BTRUN_STOPPED;
-    db->db_CtrlState = BTCTRL_OFF;
-    db->db_Info.bi_RunState = db->db_RunState;
-    db->db_Task = NULL;
+    if (ctlsig >= 0)
+        FreeSignal(ctlsig);
+    if (db->db_Task == (struct Process *)me) {
+        db->db_Restart = 0;
+        db->db_Port.mp_Flags = PA_IGNORE;
+        db->db_Port.mp_SigTask = NULL;
+        db->db_CtlSig = -1;
+        if (db->db_RunState != BTRUN_FAILED)
+            db->db_RunState = BTRUN_STOPPED;
+        db->db_CtrlState = BTCTRL_OFF;
+        db->db_Info.bi_RunState = db->db_RunState;
+        db->db_Task = NULL;
+    }
 }
 
 BOOL dev_stack_start(struct DevBase *db)
 {
     struct Process *p;
 
+    /* Under Forbid until db_Task is set: the new process (priority 10) must not
+       run, fail and exit before, or db_Task would point to a process that is gone
+       and the caller's request would wait in a port nobody reads. */
+    Forbid();
     db->db_RunState = BTRUN_STARTING;
     db->db_LastError = BT_OK;
     db->db_CtlSig = -1;
@@ -323,8 +334,10 @@ BOOL dev_stack_start(struct DevBase *db)
     if (!p) {
         db->db_RunState = BTRUN_FAILED;
         db->db_LastError = BTERR_NOMEM;
+        Permit();
         return FALSE;
     }
     db->db_Task = p;
+    Permit();
     return TRUE;
 }
