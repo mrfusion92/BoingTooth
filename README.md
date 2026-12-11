@@ -36,7 +36,7 @@ With it you can use:
 
 ## Status
 
-The current release is **2.1** ([Releases](https://github.com/mrfusion92/BoingTooth/releases)).
+The current release is **2.1.1** ([Releases](https://github.com/mrfusion92/BoingTooth/releases)).
 
 The table lists only results that were actually measured.
 
@@ -214,8 +214,10 @@ comments is in [install/btserial.config](install/btserial.config).
 
 ## Known problems
 
-- `BoingTooth START WAIT` does not return if the start fails, and the process may stay in memory
-  until a reset ([#1](https://github.com/mrfusion92/BoingTooth/issues/1)).
+- Up to 2.1, `BoingTooth START` (with or without `WAIT`) does not return if the start fails at
+  once, and the process may stay in memory until a reset
+  ([#1](https://github.com/mrfusion92/BoingTooth/issues/1)). 2.1.1 contains a fix that is not
+  tested yet in that case.
 - When a file is sent to a phone, the file arrives, but one phone reported "unsupported media
   type" at the end of the transfer.
 

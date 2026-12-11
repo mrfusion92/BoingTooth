@@ -2,7 +2,7 @@ Short:        Bluetooth for Amiga with PiStorm + Emu68
 Author:       BoingTooth contributors
 Uploader:     see README.md
 Type:         comm/misc
-Version:      2.1
+Version:      2.1.1
 Architecture: m68k-amigaos >= 3.1
 Requires:     Emu68, PiStorm, Raspberry Pi with Bluetooth, AHI 4 (audio only)
 Replaces:     none
@@ -114,8 +114,9 @@ serial ports are not tested yet. On a Pi 4B and a CM4 (AmigaOS 3.9) Bluetooth
 starts and the chip works since 2.1; pairing is not tested yet there. Other Pi
 models are untested.
 
-Known problems: BoingTooth START WAIT does not return if the start fails, and
-the process may stay in memory until a reset. Sending a file to a phone, the
+Known problems: up to 2.1, BoingTooth START does not return if the start fails
+at once, and the process may stay in memory until a reset; 2.1.1 contains a fix
+that is not tested yet in that case. Sending a file to a phone, the
 file arrives but one phone answered the end of the transfer with "unsupported
 media type".
 
