@@ -288,6 +288,13 @@ out:
 
 /* ---- Selection (design 11.6) ---- */
 
+/* After a failed CTS probe our RTS stays asserted, also across a re-open, for a
+   chip that does look at it (hw_power_cts_probe() leaves the lines like this) */
+static BOOL hw_uart_rts_held(void)
+{
+    return hw.flow_failed && hw.plat.flow_wired && !(hw.policy & HW_POLICY_NO_FLOW);
+}
+
 static void hw_uart_select(void)
 {
     BOOL dma_ok = !(hw.policy & HW_POLICY_NO_DMA) && hw.dma.mem_raw != NULL;
@@ -307,7 +314,8 @@ static void hw_uart_select(void)
         hw_irq_detach();
 
     hw.cr_base = (UWORD)(UART_CR_UARTEN | UART_CR_TXE | UART_CR_RXE |
-                         (hw.flow_active ? (UART_CR_RTSEN | UART_CR_CTSEN) : 0));
+                         (hw.flow_active ? (UART_CR_RTSEN | UART_CR_CTSEN) : 0) |
+                         (hw_uart_rts_held() ? UART_CR_RTS : 0));
 
     if (hw.tx_mode == HW_XFER_DMA)
         dmacr |= UART_DMACR_TXDMAE;
@@ -440,13 +448,14 @@ BTErr hw_uart_open(ULONG baud)
     hw.flags &= ~(HWF_QUIESCED | HWF_REALTIME);
     hw.realtime = 0;
 
-    hw.flow_active = (hw.plat.flow_wired && !(hw.policy & HW_POLICY_NO_FLOW)) ? 1 : 0;
+    /* A failed CTS probe is remembered across re-opens until the next power-on */
+    hw.flow_active = (hw.plat.flow_wired && !(hw.policy & HW_POLICY_NO_FLOW) && !hw.flow_failed) ? 1 : 0;
     if (hw.flow_active)
         hw.flags |= HWF_FLOW_ACTIVE;
     else
         hw.flags &= ~HWF_FLOW_ACTIVE;
 
-    hw_gpio_setup_uart(hw.flow_active);
+    hw_gpio_setup_uart(hw.flow_active || hw_uart_rts_held());
 
     err = hw_pl011_init(baud);
     if (err != BT_OK)

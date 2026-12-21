@@ -213,7 +213,7 @@ BYTE bio_list(void)
             listcap = listcap ? listcap : LIST_START;
             listbuf = AllocVec(listcap * sizeof(*listbuf), MEMF_PUBLIC | MEMF_CLEAR);
             if (!listbuf)
-                return (BYTE)-BTIOERR_NOMEM;
+                return BTIOERR_NOMEM;
         }
         prep(cmdReq, BTCMD_LISTPAIRED, listbuf, listcap * sizeof(*listbuf));
         cmdReq->iobt_Arg1 = BTLISTF_PAIRED | BTLISTF_CONNECTED;

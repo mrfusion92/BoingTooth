@@ -69,6 +69,12 @@ static void tlv_unlink(struct TlvEntry *victim)
     }
 }
 
+static void tlv_clear(void)
+{
+    while (entries != NULL)
+        tlv_unlink(entries);
+}
+
 static struct TlvEntry *tlv_add(ULONG tag, const UBYTE *data, ULONG len)
 {
     struct TlvEntry *e = AllocPooled(pool, sizeof(struct TlvEntry) + len), *tail;
@@ -197,9 +203,17 @@ static BOOL tlv_flush(BPTR fh, ULONG *fill)
     return ok;
 }
 
-static BOOL tlv_write_file(const char *path)
+/* Writes the entries to path. ENVARC: gets the safe write: a .new file, then
+   renamed over the old one, kept as .bak until then. ENV: is rewritten in
+   place: on AmigaOS 3.2 RAM:ENV is a link to ENVARC:, and there a Rename onto
+   a name just deleted or renamed away fails with ERROR_OBJECT_EXISTS (measured
+   with dos.library 47.30); ENVARC: holds the copy that survives a reboot.
+   When ENV: and ENVARC: are the same file the in-place write comes first and
+   the safe write then replaces that same file, so the result is still right. */
+static BOOL tlv_write_file(const char *path, BOOL in_place)
 {
     char tmp[64], bak[64];
+    const char *target = path;
     BPTR fh;
     struct TlvEntry *e;
     ULONG fill = 0;
@@ -207,7 +221,9 @@ static BOOL tlv_write_file(const char *path)
 
     snprintf(tmp, sizeof(tmp), "%s.new", path);
     snprintf(bak, sizeof(bak), "%s.bak", path);
-    fh = Open((CONST_STRPTR)tmp, MODE_NEWFILE);
+    if (!in_place)
+        target = tmp;
+    fh = Open((CONST_STRPTR)target, MODE_NEWFILE);
     if (fh == 0)
         return FALSE;
     memcpy(wbuf, magic, TLV_HEADER_LEN);
@@ -227,9 +243,11 @@ static BOOL tlv_write_file(const char *path)
     if (!Close(fh))
         ok = FALSE;
     if (!ok) {
-        DeleteFile((CONST_STRPTR)tmp);
+        DeleteFile((CONST_STRPTR)target);
         return FALSE;
     }
+    if (in_place)
+        return TRUE;
     DeleteFile((CONST_STRPTR)bak);
     Rename((CONST_STRPTR)path, (CONST_STRPTR)bak);      /* absent on the first save */
     if (!Rename((CONST_STRPTR)tmp, (CONST_STRPTR)path)) {
@@ -247,8 +265,8 @@ static void tlv_save(void)
     BOOL ok_env, ok_arc;
 
     me->pr_WindowPtr = (APTR)-1;
-    ok_env = tlv_write_file(path_env);
-    ok_arc = tlv_write_file(path_envarc);
+    ok_env = tlv_write_file(path_env, TRUE);
+    ok_arc = tlv_write_file(path_envarc, FALSE);
     me->pr_WindowPtr = old_win;
     tlv_update_info();
     if (ok_env && ok_arc) {
@@ -331,8 +349,10 @@ BTErr port_tlv_open(void)
     };
     struct Process *me = (struct Process *)FindTask(NULL);
     APTR old_win = me->pr_WindowPtr;
-    BOOL dirty = FALSE;
-    UBYTE i;
+    BOOL dirty = FALSE, complete = FALSE;
+    UBYTE i, best = 0;
+    ULONG best_n = 0;
+    int have_damaged = 0;
 
     pool = CreatePool(MEMF_ANY, 2048, 256);
     if (pool == NULL)
@@ -343,14 +363,39 @@ BTErr port_tlv_open(void)
     me->pr_WindowPtr = (APTR)-1;
     tlv_make_dir(BT_ENV_DIR);
     tlv_make_dir(BT_ENVARC_DIR);
+    /* The first complete file wins. A damaged one (result 2) is not taken at
+       once: it could hide a good ENVARC: copy. Its entries are dropped before
+       the next file is parsed (no mixed or duplicated entries); if no file is
+       complete, the damaged one with most entries is parsed again and used,
+       so pairing keys are not lost. */
     for (i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
-        int r = tlv_load_file(files[i], &dirty);
+        BOOL d = FALSE;
+        int r = tlv_load_file(files[i], &d);
 
-        if (r != 0) {
+        if (r == 1) {
             if (i != 0)
-                dirty = TRUE;       /* came from ENVARC: or a leftover: write ENV: and compact */
+                d = TRUE;           /* came from ENVARC: or a leftover: write ENV: and compact */
+            dirty = d;
+            complete = TRUE;
             break;
         }
+        if (r == 2) {
+            ULONG n = 0;
+            struct TlvEntry *e;
+
+            for (e = entries; e != NULL; e = e->next)
+                n++;
+            if (!have_damaged || n > best_n) {
+                have_damaged = 1;
+                best = i;
+                best_n = n;
+            }
+            tlv_clear();
+        }
+    }
+    if (!complete && have_damaged) {
+        (void)tlv_load_file(files[best], &dirty);
+        dirty = TRUE;
     }
     me->pr_WindowPtr = old_win;
     tlv_update_info();

@@ -206,9 +206,9 @@ struct IOBTReq {
 #define BT_NO_HANDLE      0xFFFF
 
 /* ---------------------------------------------------------------------- */
-/* Errors (io_Error). Exec's IOERR_* (negative) are also used:              */
+/* Errors (io_Error, positive). Exec's IOERR_* (negative) are also used:    */
 /* IOERR_OPENFAIL, IOERR_ABORTED, IOERR_NOCMD, IOERR_BADLENGTH.             */
-/* iobt_BTError holds the detailed code: -io_Error for these, or            */
+/* iobt_BTError holds the detailed code: -BTIOERR_* for these, or           */
 /* BTERR_HCI_BASE - status for a Bluetooth (HCI/L2CAP/...) status code.     */
 /* ---------------------------------------------------------------------- */
 

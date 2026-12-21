@@ -132,33 +132,53 @@ static BOOL mix_one(struct BtaDriver *d)
     }
     Permit();
 
+    /* The format is fixed for the whole buffer: one loop per format, no test per sample. */
     wr = d->fifo_wr;
-    for (i = 0; i < bs; i++) {
-        WORD l = 0, r = 0;
+    if (!playing) {
+        for (i = 0; i < bs; i++) {
+            ULONG k = 2 * ((wr + i) & FIFO_MASK);
 
-        if (playing) {
-            if (bits32) {
-                const LONG *m = (const LONG *)d->mixbuf;
+            d->pcm_fifo[k] = 0;
+            d->pcm_fifo[k + 1] = 0;
+        }
+    } else if (bits32) {
+        const LONG *m = (const LONG *)d->mixbuf;
 
-                if (stereo) {
-                    l = (WORD)(m[2 * i] >> 16);
-                    r = (WORD)(m[2 * i + 1] >> 16);
-                } else {
-                    l = r = (WORD)(m[i] >> 16);
-                }
-            } else {
-                const WORD *m = (const WORD *)d->mixbuf;
+        if (stereo) {
+            for (i = 0; i < bs; i++) {
+                ULONG k = 2 * ((wr + i) & FIFO_MASK);
 
-                if (stereo) {
-                    l = m[2 * i];
-                    r = m[2 * i + 1];
-                } else {
-                    l = r = m[i];
-                }
+                d->pcm_fifo[k] = (WORD)(m[2 * i] >> 16);
+                d->pcm_fifo[k + 1] = (WORD)(m[2 * i + 1] >> 16);
+            }
+        } else {
+            for (i = 0; i < bs; i++) {
+                ULONG k = 2 * ((wr + i) & FIFO_MASK);
+                WORD v = (WORD)(m[i] >> 16);
+
+                d->pcm_fifo[k] = v;
+                d->pcm_fifo[k + 1] = v;
             }
         }
-        d->pcm_fifo[2 * ((wr + i) & FIFO_MASK)] = l;
-        d->pcm_fifo[2 * ((wr + i) & FIFO_MASK) + 1] = r;
+    } else {
+        const WORD *m = (const WORD *)d->mixbuf;
+
+        if (stereo) {
+            for (i = 0; i < bs; i++) {
+                ULONG k = 2 * ((wr + i) & FIFO_MASK);
+
+                d->pcm_fifo[k] = m[2 * i];
+                d->pcm_fifo[k + 1] = m[2 * i + 1];
+            }
+        } else {
+            for (i = 0; i < bs; i++) {
+                ULONG k = 2 * ((wr + i) & FIFO_MASK);
+                WORD v = m[i];
+
+                d->pcm_fifo[k] = v;
+                d->pcm_fifo[k + 1] = v;
+            }
+        }
     }
     d->fifo_wr = wr + bs;
     return TRUE;

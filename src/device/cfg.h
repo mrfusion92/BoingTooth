@@ -17,7 +17,9 @@
  *
  * File: ENV:BoingTooth/BoingTooth.prefs (copy in ENVARC:), plain text, one
  * KEY=VALUE per line, '#' starts a comment, keys are case-insensitive,
- * unknown keys are ignored with a warning in the log. Keys:
+ * unknown keys are ignored with a warning in the log. NAME and SNOOPFILE are
+ * written in quotes (escapes \\ \" \n \r \t \xHH) so '#' and spaces survive; an
+ * unquoted value is cut at " #". Keys:
  *   VERSION NAME SCAN VISIBLETIMEOUT AUTORECONNECT REBOOTKEYS MOUSESPEED
  *   PADPATCH PADPORTS PADMODES KEYREPEAT PAIRING LEGACYPIN AUDIOQUALITY
  *   WIDEBAND TRANSPORT BAUD LOGLEVEL SNOOP SNOOPFILE TASKPRI SERIALSERVICE

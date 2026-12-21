@@ -133,6 +133,7 @@ static BTErr port_init_steps(void)
     init_stage |= INIT_TLV;
     btstack_tlv_set_instance(port_tlv_instance(), port_tlv_context());
 
+    port_chipset_reset();
     port_info.baud_preflight_max = port_uart_preflight();
 
     memset(&port_uart_config, 0, sizeof(port_uart_config));

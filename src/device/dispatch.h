@@ -89,6 +89,12 @@ void  dev_report_fatal(UBYTE module, BTErr err, const char *text);
 /* BTCTRL_* as tracked from BTstack's state events. */
 UBYTE dev_ctrl_state(void);
 
+/* Called by core, from its HCI handler, once it has set power ON after the
+   controller reached WORKING: replays the gated requests and completes the
+   POWER-on waiters. Does nothing if the controller state is not WORKING any
+   more (BTCTRL_ERROR after a missing firmware file). BT task only. */
+void  ctrl_core_working(void);
+
 /* High-water mark of the BT task's stack, bytes (painted with 0xBB). */
 ULONG task_stack_used(void);
 

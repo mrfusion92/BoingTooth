@@ -59,6 +59,7 @@ void  port_chipset_local_version(const UBYTE *event);  /* Command Complete of Re
 void  port_chipset_bd_addr(const UBYTE *event);        /* Command Complete of Read_BD_ADDR */
 void  port_chipset_prepare_addr(void);                 /* port_init: seed -> candidate address */
 void  port_chipset_set_path(const char *path);
+void  port_chipset_reset(void);                       /* port_init: forget the caps of an earlier start */
 void  port_chipset_step_down(void);                    /* lower the next main rate */
 ULONG port_chipset_main_baud(void);
 

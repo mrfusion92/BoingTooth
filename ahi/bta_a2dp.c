@@ -55,18 +55,23 @@ static void bp_apply(struct BtaDriver *d, UBYTE bp)
     d->sbc.params.s16BitPool = bp;
 }
 
+STATIC_ASSERT((BTA_FIFO_FRAMES & (BTA_FIFO_FRAMES - 1)) == 0, fifo_pow2_a2dp);
+
 /* Takes 'frames' stereo frames from the mixer FIFO. */
 static void fifo_pull(struct BtaDriver *d, WORD *dst, ULONG frames)
 {
     ULONG avail = d->fifo_wr - d->fifo_rd, i;
+    ULONG pos;
 
     if (avail < frames)
         bta_mix(d, frames);
-    for (i = 0; i < frames; i++) {
-        ULONG pos = (d->fifo_rd + i) % d->fifo_size;
+    /* fifo_size is only ever BTA_FIFO_FRAMES (bta_sub.c), a power of two. */
+    pos = d->fifo_rd;
+    for (i = 0; i < frames; i++, pos++) {
+        ULONG k = 2 * (pos & (BTA_FIFO_FRAMES - 1));
 
-        dst[2 * i] = d->pcm_fifo[2 * pos];
-        dst[2 * i + 1] = d->pcm_fifo[2 * pos + 1];
+        dst[2 * i] = d->pcm_fifo[k];
+        dst[2 * i + 1] = d->pcm_fifo[k + 1];
     }
     d->fifo_rd += frames;
 }

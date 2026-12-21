@@ -27,32 +27,41 @@ extern struct ExecBase *SysBase;
 
 /* ---- memory ------------------------------------------------------------ */
 
+/*
+ * The target is a 68040 (Emu68): a long access to normal RAM may be unaligned, so
+ * only the destination is aligned and the source is read as unaligned longs.
+ * A forward copy with dst < src stays correct for any overlap: each step reads
+ * its long before writing, and the write ends below the end of the read.
+ * Short copies skip the alignment prologue.
+ */
 void *memcpy(void *dst, const void *src, size_t n)
 {
     unsigned char *d = dst;
     const unsigned char *s = src;
 
-    if ((((unsigned long)d ^ (unsigned long)s) & 3) == 0) {
-        while (n && ((unsigned long)d & 3)) {
+    if (n >= 8) {
+        unsigned long *dl;
+        const unsigned long *sl;
+
+        while ((unsigned long)d & 3) {
             *d++ = *s++;
             n--;
         }
-        {
-            unsigned long *dl = (unsigned long *)d;
-            const unsigned long *sl = (const unsigned long *)s;
-            while (n >= 4) {
-                *dl++ = *sl++;
-                n -= 4;
-            }
-            d = (unsigned char *)dl;
-            s = (const unsigned char *)sl;
+        dl = (unsigned long *)d;
+        sl = (const unsigned long *)s;
+        while (n >= 4) {
+            *dl++ = *sl++;
+            n -= 4;
         }
+        d = (unsigned char *)dl;
+        s = (const unsigned char *)sl;
     }
     while (n--)
         *d++ = *s++;
     return dst;
 }
 
+/* Backward copy (dst > src, overlapping): the same long steps, from the top. */
 void *memmove(void *dst, const void *src, size_t n)
 {
     unsigned char *d = dst;
@@ -62,6 +71,23 @@ void *memmove(void *dst, const void *src, size_t n)
         return memcpy(dst, src, n);
     d += n;
     s += n;
+    if (n >= 8) {
+        unsigned long *dl;
+        const unsigned long *sl;
+
+        while ((unsigned long)d & 3) {
+            *--d = *--s;
+            n--;
+        }
+        dl = (unsigned long *)d;
+        sl = (const unsigned long *)s;
+        while (n >= 4) {
+            *--dl = *--sl;
+            n -= 4;
+        }
+        d = (unsigned char *)dl;
+        s = (const unsigned char *)sl;
+    }
     while (n--)
         *--d = *--s;
     return dst;

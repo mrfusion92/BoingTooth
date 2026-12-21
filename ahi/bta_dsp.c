@@ -221,6 +221,15 @@ void bta_gain(WORD *samples, ULONG n, ULONG fixed16)
 
     if (fixed16 == 0x10000UL)
         return;
+    if (fixed16 < 0x10000UL) {
+        /* |sample * gain| <= 2^31 and the result never exceeds the sample in size, so
+           32-bit arithmetic is exact and no saturation is needed. Same result as below. */
+        LONG g = (LONG)fixed16;
+
+        for (i = 0; i < n; i++)
+            samples[i] = (WORD)(((LONG)samples[i] * g) >> 16);
+        return;
+    }
     for (i = 0; i < n; i++) {
         long long v = ((long long)samples[i] * (long long)fixed16) >> 16;
 

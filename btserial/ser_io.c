@@ -300,9 +300,46 @@ void ser_io_receive(struct SerUnit *u, const UBYTE *p, ULONG n)
 
     u->rx_bytes += n;
 
-    while (n-- != 0) {
-        UBYTE b = (UBYTE)(*p++ & mask);
+    while (n != 0) {
+        UBYTE b;
         struct IOExtSer *io;
+
+        /* No read waiting: the bytes up to the next XON/XOFF go to the ring in blocks. */
+        if (MLIST_FIRST(&u->reads) == NULL) {
+            ULONG run = n;
+
+            if (xon_en) {
+                for (run = 0; run < n; run++) {
+                    b = (UBYTE)(p[run] & mask);
+                    if (b == xoff || b == xon)
+                        break;
+                }
+            }
+            n -= run;
+            if (mask == 0xff) {
+                if (ser_ring_put(&u->ring, p, run) < run)
+                    u->status |= IO_STATF_OVERRUN;  /* the pump never asks for more than fits */
+                p += run;
+            } else {
+                UBYTE tmp[32];
+
+                while (run != 0) {
+                    ULONG k = (run < sizeof(tmp)) ? run : sizeof(tmp), i;
+
+                    for (i = 0; i < k; i++)
+                        tmp[i] = (UBYTE)(p[i] & mask);
+                    if (ser_ring_put(&u->ring, tmp, k) < k)
+                        u->status |= IO_STATF_OVERRUN;
+                    p += k;
+                    run -= k;
+                }
+            }
+            if (n == 0)
+                break;
+        }
+
+        b = (UBYTE)(*p++ & mask);
+        n--;
 
         if (xon_en) {
             if (b == xoff) {

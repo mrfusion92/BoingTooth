@@ -613,6 +613,16 @@ Cost: the walk runs once per connection; descriptors seen in practice are 50–5
   - **Pad**: collects Button page usages (1–32) → `hid_quirk_map_button()` → `BTPAD_B_*` bits;
     Desktop D-pad usages 0x90–0x93 → D-pad bits; Hat switch; axes scaled (§11.3); then
     `pad_update(slot, buttons, axes, hat, d->ds4_battery)`.
+  - **Which kinds are updated.** A report only updates the kinds whose fields it carries, decided by
+    the descriptor's fields, not by their values (an all-zero key report is a release): a battery
+    report in a pad collection, or motion without buttons, releases nothing. `inp_kbd_end`,
+    `inp_mouse_report` and `pad_update` run only when a keyboard, mouse or pad field was seen.
+  - **Several report IDs.** Mouse buttons are kept in `HidDev.mouse_btn` and a report changes only
+    the buttons it declares. Pad buttons, axes and hat are kept in `HidDev.pad_st` the same way
+    (axes in one report ID, buttons in another work). Keyboard keys: when keys can come from more
+    than one report ID (or more than one HID service), `HidDev.kbd_owner[usage]` remembers the
+    report that pressed each key; a report releases only its own keys and the keys of the other
+    reports are passed to `inp_kbd_usage` again. An ErrorRollOver report changes nothing.
 - **`void hid_report_release_all(d)`** — `inp_kbd_close`, `inp_mouse_close`, `pad_close` for the
   slots the device holds (each sends the needed up/release events), slots set to −1.
 

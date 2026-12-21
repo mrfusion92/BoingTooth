@@ -536,6 +536,53 @@ pending (their own timeouts), items not runnable.
 
 **On failure:** `BoingTooth LOG`, snoop file, `BTObex` `LOGFILE`, `btmon` from the Linux PC.
 
+### Test 13 — Fixes and optimizations after 2.2
+
+These changes come from a review of the code and have been compiled and, where a host test exists
+(`tests/host/`), tested on a PC only. None has run on hardware. Do steps 1–5 first: they touch the
+transfer path and the files that hold the pairings. **Back up `ENVARC:BoingTooth` before step 1.**
+
+**Steps / pass**
+1. Transfer path, DMA receive (default START): connect, type, 10 MB file exchange with checksum,
+   A2DP for 10 minutes. No receive or DMA errors and no `HCI hardware error` in the log. Repeat the
+   file exchange with `NODMA` for comparison [P1 11].
+2. CPU load and rate with DMA receive, 2.2 against this build: idle, A2DP, file exchange. The ring
+   is now polled every 1 ms (was 4 ms) while data arrives and during headset audio [P1 11.9].
+3. Settings and pairings on AmigaOS 3.2 **and** 3.1: *Use*, *Save*, pair a device; `ENV:` and
+   `ENVARC:` hold `BoingTooth.prefs` and `btstack.tlv`, no `.tmp`/`.new` file is left, no save error
+   in the log; all still there after a reboot (issue 4).
+4. Truncate `ENV:BoingTooth/btstack.tlv` with the stack stopped, leave `ENVARC:` alone, `START`: the
+   paired devices reconnect and both files are complete again.
+5. Requests during start-up: a script with `BoingTooth START` followed at once by the commands that
+   list, search and connect; and a `btserial.device` unit with `PAIRED=n` opened at once. The list is
+   complete, the others wait for the controller instead of "not ready". Repeat after `STOP`/`START`.
+   With the firmware file renamed, the same requests end with an error and do not hang.
+6. Local name `Amiga #2`, *Save*, reboot: unchanged. A hand-written `NAME=Amiga # comment` still
+   reads as `Amiga`.
+7. Gamepad that reports its battery: hold a button and a stick direction for two minutes, nothing is
+   released. Keyboard with N-key rollover or media keys: hold a key, press others, use the volume
+   keys; no key released early or stuck. Mouse: drag with a button held while using the wheel.
+   Switch each device off with a key or button held: it is released.
+8. Preferences: select a device in the middle of the list and start a search; the selection stays on
+   the same device while the list is re-sorted. Double-click, *Connect* and *Forget* act on it.
+   Removing the selected device clears the selection.
+9. While an "Allow connection?" question is open, start pairing another device: the question closes
+   and the pairing works.
+10. AHI: start and stop playback at once, several times, also with an immediate new start: the
+    headphones do not keep an open stream (their own indicator, or `A2DP` state in `INFO`). An HFP
+    call during playback still pauses and resumes it.
+11. Audio driver: compare CPU load with 2.2 for A2DP (codec built with `-O2`, new mixing loops) and
+    listen for artefacts at 44.1 and 48 kHz, volume below 100 %, mono and stereo modes.
+12. `btserial.device`: a 1 MB transfer each way with checksum, with and without xON/xOFF.
+13. `BoingTooth STOP` while another program holds the device: "still in use" text, return code 5.
+14. Only if a board without flow control lines is at hand (not the 3A+): the log shows the failed CTS
+    check once, later UART opens say "flow control off", and the main rate stays within the reduced
+    limit [P1 8].
+
+**Record:** load and rates of steps 2 and 11 for both builds, OS version for step 3.
+
+**On failure:** `BoingTooth LOG`, snoop file, copies of the files in `ENV:`/`ENVARC:BoingTooth`.
+
 ## 4. STUDY §9 questions → tests
 
 | §9 | Question | Answered by |
@@ -573,6 +620,7 @@ Fill one row per run; add rows for sub-runs (e.g. 3a–3d, per device).
 | 10 Microphone | | SCO route status, codec, SCO packet size, §9.7 yes/no | |
 | 11 All at once / WiFiPi | | stack used, Avail delta, resets, recovery, WiFiPi behaviour | |
 | 12 File exchange | | peers, rates in/out, dropouts during A2DP, items run | |
+| 13 Fixes after 2.2 | | load and rates against 2.2, OS versions, items run | |
 
 ---
 

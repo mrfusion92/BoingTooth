@@ -46,8 +46,20 @@
 #define CORE_SDP_POOL           2048    /* bytes for all local SDP records together */
 #define CORE_UNK_TOKENS         4       /* unknown profile tokens kept per record (device file) */
 #define CORE_UNK_LEN            8       /* token text incl. NUL */
-#define CORE_STORE_BUF          4096    /* device file image (16 records x ~250 bytes) */
 #define CORE_STORE_LINE         255     /* longest line of the device file */
+/* Device file image: the worst case of core_store.c's writer, per record at
+   its fullest level: every field present, a quoted string at its cap (name and
+   alias: CORE_STORE_LINE - 16 bytes, escapes included), 8 profile and 4 unknown
+   tokens on each of the two token lines, CORE_MAX_SETTINGS settings with
+   11-digit values. Plus "version 1" and a margin, so that a file the writer
+   made is never taken for a truncated one. */
+#define CORE_STORE_REC_MAX      (35                                       /* device <addr> le-random */ \
+                                 + 2 * (6 + (CORE_STORE_LINE - 16) + 3)   /* name, alias */ \
+                                 + 22 + 13 + 18                           /* transports, cod, appearance */ \
+                                 + 2 * (12 + (CORE_MAX_PROFILES + CORE_UNK_TOKENS) * CORE_UNK_LEN) \
+                                 + 12 + 15 + 15                           /* trusted, seq, DCFL */ \
+                                 + CORE_MAX_SETTINGS * 21 + 4)            /* settings, end */
+#define CORE_STORE_BUF          (10 + CORE_MAX_DEVICES * CORE_STORE_REC_MAX + 64)
 #define CORE_PIN_MAX            16
 #define CORE_SDP_QUEUE          4       /* queued remote SDP detections */
 #define CORE_SDP_ATTR_MAX       64      /* bytes of one SDP attribute value kept */

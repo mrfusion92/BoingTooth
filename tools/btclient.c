@@ -111,10 +111,11 @@ BYTE btc_do(struct IOBTReq *io, UWORD cmd, APTR data, ULONG len)
 }
 
 /*
- * io_Error is -BTIOERR_x for the device's own errors, and also -1..-4 for the
- * Exec errors; the two overlap. A negative value from -1 to -4 is shown as
- * the Exec error. For the exact BT error pass -iobt_BTError (positive) or a
- * BTIOERR_* number: positive values are always BTIOERR_*.
+ * io_Error is +BTIOERR_x (1..23) for the device's own errors and -1..-4 for
+ * the Exec errors. A negative value from -1 to -4 is shown as the Exec error;
+ * positive values are always BTIOERR_*. For the detailed error pass
+ * -iobt_BTError (it holds -BTIOERR_x); other negative values are accepted as
+ * -BTIOERR_x too.
  */
 const char *btc_errtext(BYTE e)
 {

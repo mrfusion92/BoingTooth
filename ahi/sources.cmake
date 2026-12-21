@@ -45,6 +45,11 @@ set(AHI_CODEC_SOURCES
     ${BTSTACK_DIR}/3rd-party/bluedroid/decoder/srce/synthesis-sbc.c
 )
 
+# The codec is the per-sample hot path of the driver (analysis, DCT, synthesis, PLC): -O2 instead
+# of the -Os of the rest, about 4.4 kB more .text over these files. A source COMPILE_OPTIONS comes
+# after the target's, so it wins. Only boingtooth.audio compiles these paths.
+set_source_files_properties(${AHI_CODEC_SOURCES} PROPERTIES COMPILE_OPTIONS -O2)
+
 # ahi/ first, so that ahi/btstack_config.h wins over the device's one.
 set(AHI_INCLUDE_DIRS
     ${CMAKE_CURRENT_LIST_DIR}

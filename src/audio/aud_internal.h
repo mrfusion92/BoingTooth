@@ -118,6 +118,7 @@ enum AudHfpState {
 #define A2F_SEND_REQUESTED     0x08   /* a can-send-now request is outstanding */
 #define A2F_RECONF_WANTED      0x10   /* a rate change is waiting for the stream to be idle */
 #define A2F_MARKER_NEXT        0x20   /* the next media packet gets the RTP marker bit */
+#define A2F_SUSPEND_AT_START   0x40   /* handle closed while starting: suspend when STREAM_STARTED arrives */
 
 /* AudHfp.flags */
 #define HFF_FORCE_CVSD         0x01   /* CVSD only until the handle closes */

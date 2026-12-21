@@ -163,7 +163,8 @@ struct HWDma
     ULONG  cb_bus;                  /* bus address of cb[0] */
     ULONG *rx_ring;  ULONG rx_ring_bus;   /* HW_DMA_SEGS * HW_DMA_SEG_WORDS words */
     ULONG *tx_words; ULONG tx_words_bus;  /* HW_DMA_TX_WORDS words */
-    UWORD  rx_cons;                 /* next word to consume, 0 .. SEGS*SEG_WORDS-1 */
+    UWORD  rx_cons;                 /* next word to consume in the head segment, 0 .. SEG_WORDS-1 */
+    UWORD  rx_known;                /* words 0 .. rx_known-1 of the head segment were seen written after an invalidate */
     UBYTE  q[HW_DMA_SEGS]; UBYTE q_head, q_count;  /* armed segments in DMA order */
     UBYTE  tail;                    /* last armed segment (its nextconbk = 0) */
     UWORD  tx_chunk;                /* chars in the TX run in flight */
@@ -187,6 +188,7 @@ struct HWState
     UBYTE  tx_mode, rx_mode;
     UBYTE  realtime;                /* hw_set_realtime() */
     UBYTE  flow_active;
+    UBYTE  flow_failed;             /* CTS probe failed: no flow control until the next power-on */
     UWORD  cr_base;                 /* CR value with UARTEN|TXE|RXE (+RTSEN|CTSEN) */
     HWUartCallback sent_cb, received_cb;
     struct HWRxReq rx;

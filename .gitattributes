@@ -11,3 +11,6 @@ firmware/README.md text eol=lf
 firmware/LICENSE.cypress text eol=lf
 *.info binary
 install/*.txt text eol=lf
+
+# make does not accept CRLF recipes
+tests/host/Makefile text eol=lf

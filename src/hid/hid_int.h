@@ -106,6 +106,14 @@ struct HidQuirkEntry {
     UBYTE layout;                        /* enum PadLayout                   */
 };
 
+/* Gamepad values kept between reports: a report only updates the fields it
+   carries, the others (axes in one report ID, buttons in another) stay. */
+struct HidPadState {
+    ULONG buttons;                       /* button page and D-pad usages, no derived L2/R2/hat */
+    LONG  val[HAX_COUNT];
+    UBYTE have[HAX_COUNT];
+};
+
 struct HidDev {
     UBYTE  state;                        /* enum HidState                    */
     UBYTE  transport;                    /* enum HidTransport                */
@@ -135,6 +143,12 @@ struct HidDev {
     BYTE   mouse_slot;                   /* -1 or inp_ mouse slot            */
     UBYTE  consumer_n;                   /* entries used in consumer_down[]  */
     UWORD  consumer_down[8];             /* consumer usages currently down   */
+    UBYTE  mouse_btn;                    /* mouse buttons down, INP_BTN_*, across report IDs */
+    struct HidPadState pad_st;
+    /* Keys down by usage -> owner token (1 + service * HID_MAX_RID + index of
+       the report ID), 0 = up. Used only when keys can come from several
+       report IDs, so one report does not release another one's keys. */
+    UBYTE  kbd_owner[256];
 
     /* output path (hid_out.c) */
     UBYTE  op;                           /* enum HidOp                       */

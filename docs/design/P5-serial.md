@@ -725,7 +725,9 @@ SDCMD_BREAK, SDCMD_SETPARAMS, NSCMD_DEVICEQUERY`). `devices/newstyle.h` values a
 | `CMD_UPDATE`, others | `IOERR_NOCMD`. |
 
 Receive processing — `void ser_io_receive(struct SerUnit *u, const UBYTE *p, ULONG n)`, under
-`lock`, per byte (bulk `CopyMem` when no masking/xON-xOFF/EOF applies to the head read):
+`lock`, per byte while a read is pending or an xON/xOFF is met; with no read pending the bytes up
+to the next xON/xOFF go to the ring with one `ser_ring_put()` (masked through a small stack
+buffer when `io_ReadLen` < 8):
 1. `b &= readmask` (`io_ReadLen` 5..8 → 0x1f..0xff).
 2. xON/xOFF on (`SERF_XDISABLED` clear): `b == xOFF` → `tx_xoff = 1`, dropped; `b == xON` →
    `tx_xoff = 0`, dropped (then `ser_io_schedule`). `xON = io_CtlChar >> 24`,

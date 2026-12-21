@@ -30,8 +30,11 @@ void dl_init(void)
     dl_dirty = TRUE;
 }
 
+/* The listview walks the nodes from Intuition's context: the labels must be
+   detached before a node is removed, added, reordered or its text changes. */
 static void remove_entry(struct DLEntry *e)
 {
+    gui_list_detach();
     Remove(&e->de_Node);
     FreeVec(e);
     dl_n--;
@@ -212,6 +215,7 @@ void dl_update_from_list(const struct BTDeviceInfo *info, ULONG n)
     struct Node *p, *next;
     ULONG i;
 
+    gui_list_detach();
     for (p = dl_list.lh_Head; p->ln_Succ; p = p->ln_Succ)
         p->ln_Pri = STALE;
     for (i = 0; i < n; i++) {
@@ -256,67 +260,106 @@ void dl_update_from_list(const struct BTDeviceInfo *info, ULONG n)
     dl_dirty = TRUE;
 }
 
+/* Everything of an entry except its list node. */
+static void copy_body(struct DLEntry *dst, const struct DLEntry *src)
+{
+    memcpy((UBYTE *)dst + sizeof(struct Node), (const UBYTE *)src + sizeof(struct Node),
+           sizeof(*dst) - sizeof(struct Node));
+}
+
+/* The change is applied to a copy first: the list (and the listview showing
+   it) is touched only when the entry really differs afterwards. */
 void dl_on_event(const struct BTEvent *ev)
 {
-    struct DLEntry *e;
+    struct DLEntry w, *e;
+    BOOL add;
 
     switch (ev->be_Type) {
     case BTEV_DEVICE_FOUND:
-        e = get_or_add(ev->be_Addr, ev->be_AddrType);
-        if (!e)
-            return;
-        e->de_Flags |= BTDF_FOUND;
-        e->de_Class = ev->be_U.Found.ClassOfDevice;
-        e->de_Rssi = ev->be_U.Found.Rssi;
-        e->de_Profiles = ev->be_U.Found.Profiles;
-        e->de_Kind = ev->be_U.Found.Kind;
-        set_name(e, ev->be_U.Found.Name);
-        break;
     case BTEV_NAME:
-        e = get_or_add(ev->be_Addr, ev->be_AddrType);
-        if (!e)
-            return;
-        set_name(e, ev->be_U.Name.Name);
-        break;
     case BTEV_CONNECTED:
-        e = get_or_add(ev->be_Addr, ev->be_AddrType);
-        if (!e)
-            return;
-        e->de_Flags |= BTDF_CONNECTED;
-        e->de_Handle = ev->be_Handle;
-        e->de_Class = ev->be_U.Conn.ClassOfDevice;
-        e->de_Kind = ev->be_U.Conn.Kind;
-        e->de_Profiles |= ev->be_U.Conn.Profiles;
-        set_name(e, ev->be_U.Conn.Name);
+        add = TRUE;
         break;
     case BTEV_DISCONNECTED:
-        e = dl_get(dl_find(ev->be_Addr));
-        if (!e)
-            return;
-        e->de_Flags &= (UWORD)~BTDF_CONNECTED;
-        e->de_Handle = BT_NO_HANDLE;
-        e->de_Active = 0;
-        break;
     case BTEV_PROFILE_UP:
     case BTEV_PROFILE_DOWN:
-        e = dl_get(dl_find(ev->be_Addr));
-        if (!e || ev->be_Profile > 15)
-            return;
-        if (ev->be_Type == BTEV_PROFILE_UP)
-            e->de_Active |= (UWORD)(1U << ev->be_Profile);
-        else
-            e->de_Active &= (UWORD)~(1U << ev->be_Profile);
-        break;
     case BTEV_BATTERY:
-        e = dl_get(dl_find(ev->be_Addr));
-        if (!e)
-            return;
-        e->de_Battery = ev->be_U.Battery.Percent;
+        add = FALSE;
         break;
     default:
         return;
     }
-    dl_format(e);
+    e = dl_get(dl_find(ev->be_Addr));
+    if (e) {
+        copy_body(&w, e);
+    } else if (add) {
+        memset(&w, 0, sizeof(w));
+        memcpy(w.de_Addr, ev->be_Addr, 6);
+        w.de_AddrType = ev->be_AddrType;
+        w.de_Handle = BT_NO_HANDLE;
+        w.de_Rssi = 127;
+        w.de_Battery = 0xFF;
+    } else {
+        return;
+    }
+
+    switch (ev->be_Type) {
+    case BTEV_DEVICE_FOUND:
+        w.de_Flags |= BTDF_FOUND;
+        w.de_Class = ev->be_U.Found.ClassOfDevice;
+        w.de_Rssi = ev->be_U.Found.Rssi;
+        w.de_Profiles = ev->be_U.Found.Profiles;
+        w.de_Kind = ev->be_U.Found.Kind;
+        set_name(&w, ev->be_U.Found.Name);
+        break;
+    case BTEV_NAME:
+        set_name(&w, ev->be_U.Name.Name);
+        break;
+    case BTEV_CONNECTED:
+        w.de_Flags |= BTDF_CONNECTED;
+        w.de_Handle = ev->be_Handle;
+        w.de_Class = ev->be_U.Conn.ClassOfDevice;
+        w.de_Kind = ev->be_U.Conn.Kind;
+        w.de_Profiles |= ev->be_U.Conn.Profiles;
+        set_name(&w, ev->be_U.Conn.Name);
+        break;
+    case BTEV_DISCONNECTED:
+        w.de_Flags &= (UWORD)~BTDF_CONNECTED;
+        w.de_Handle = BT_NO_HANDLE;
+        w.de_Active = 0;
+        break;
+    case BTEV_PROFILE_UP:
+    case BTEV_PROFILE_DOWN:
+        if (ev->be_Profile > 15)
+            return;
+        if (ev->be_Type == BTEV_PROFILE_UP)
+            w.de_Active |= (UWORD)(1U << ev->be_Profile);
+        else
+            w.de_Active &= (UWORD)~(1U << ev->be_Profile);
+        break;
+    case BTEV_BATTERY:
+        w.de_Battery = ev->be_U.Battery.Percent;
+        break;
+    default:
+        return;
+    }
+    dl_format(&w);
+    if (e && memcmp((const UBYTE *)e + sizeof(struct Node), (const UBYTE *)&w + sizeof(struct Node),
+                    sizeof(w) - sizeof(struct Node)) == 0)
+        return;
+
+    if (e) {
+        gui_list_detach();
+    } else {
+        e = AllocVec(sizeof(*e), MEMF_PUBLIC | MEMF_CLEAR);
+        if (!e)
+            return;
+        gui_list_detach();
+        e->de_Node.ln_Name = e->de_Line;
+        AddTail(&dl_list, &e->de_Node);
+        dl_n++;
+    }
+    copy_body(e, &w);
     sort_list();
     dl_dirty = TRUE;
 }

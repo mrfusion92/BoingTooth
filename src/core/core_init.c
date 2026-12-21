@@ -55,8 +55,8 @@ static volatile UBYTE  info_idx;
 static bd_addr_t       local_addr;
 
 static BOOL records_loaded;
+static BOOL core_up;                    /* core_init() done, core_shutdown() not yet */
 static BOOL retry_wait;
-static btstack_timer_source_t load_timer;
 static struct PortListener port_listener;
 
 static char  cfg_name[CORE_NAME_LEN];
@@ -259,11 +259,6 @@ static void startup_failed(BTErr err)
 
 static void on_working(void)
 {
-    if (!records_loaded) {
-        records_loaded = TRUE;
-        if (core_store_load() != BT_OK)
-            CORE_LOG(BTLOG_INFO, "no device file: starting without records");
-    }
     core_timer_stop(&core_state.power_timer);
     core_state.power = CORE_PWR_ON;
     core_state.power_attempt = 0;
@@ -276,6 +271,9 @@ static void on_working(void)
     core_conn_power_on();
     core_state_changed();
     CORE_LOG(BTLOG_INFO, "controller up");
+    /* P7's handler comes first in BTstack's list and leaves the gated requests
+       for now, when core_is_powered() is true. */
+    ctrl_core_working();
 }
 
 static void on_off(void)
@@ -511,15 +509,17 @@ static void core_sm_handler(uint8_t type, uint16_t ch, uint8_t *pkt, uint16_t si
 
 /* ---- init, shutdown, configuration ---------------------------------------------------------------------- */
 
-static void load_cb(btstack_timer_source_t *t)
+/* Called by P7 after every package has registered its profiles (the parser
+   needs their names) and before the first request is served. Once per boot: the
+   records stay in memory across STOP and START. */
+void core_load_records(void)
 {
-    UNUSED(t);
-    if (!records_loaded) {                  /* first pass of the run loop: every package has registered its profiles */
-        records_loaded = TRUE;
-        if (core_store_load() != BT_OK)
-            CORE_LOG(BTLOG_INFO, "no device file: starting without records");
-        core_info_update();
-    }
+    if (!core_up || records_loaded)
+        return;
+    records_loaded = TRUE;
+    if (core_store_load() != BT_OK)
+        CORE_LOG(BTLOG_INFO, "no device file: starting without records");
+    core_info_update();
 }
 
 static void take_config(void)
@@ -585,7 +585,8 @@ BTErr core_init(void)
     port_add_listener(&port_listener);
 
     core_conn_init();
-    core_timer_start(&load_timer, 0, load_cb, NULL);
+    core_state.shutting_down = 0;           /* set by the STOP of an earlier run: the device stays loaded */
+    core_up = TRUE;
     core_info_update();
 
     start_power_on(0);
@@ -597,7 +598,7 @@ void core_shutdown(void)
     if (core_state.shutting_down)
         return;
     core_state.shutting_down = 1;
-    core_timer_stop(&load_timer);
+    core_up = FALSE;
     core_unpair_abort_all(BTERR_ABORTED);
 
     switch (core_state.power) {

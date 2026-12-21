@@ -184,10 +184,17 @@ BOOL core_profile_accept(const struct CoreProfile *profile, const bd_addr_t addr
 
 /* BT task, after port_init(): configures BTstack's shared layers (L2CAP, SDP,
    SM, RFCOMM, GATT client, ATT server database, key DBs on P2's TLV, GAP
-   defaults, fault handler), loads the device records and REQUESTS power-on;
+   defaults, fault handler) and REQUESTS power-on;
    power-on completes in the run loop after every package has initialised.
-   BTERR_NOTREADY if P2 set no TLV. */
+   BTERR_NOTREADY if P2 set no TLV. The records are loaded by
+   core_load_records(). */
 BTErr core_init(void);
+
+/* BT task, once after all packages have initialised (their profiles are
+   registered, the TLV is open) and before the first request is served: loads
+   the device records. Does nothing if core_init() did not succeed, and once
+   per boot (the records stay in memory across STOP and START). */
+void  core_load_records(void);
 
 /* BT task, before port_stop(): completes every pending request with
    BTERR_ABORTED, stops discovery/pairing/jobs, flushes the device file and

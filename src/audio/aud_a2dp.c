@@ -231,6 +231,7 @@ void aud_a2dp_init_state(void)
 
 void aud_a2dp_shutdown(void)
 {
+    aud_a2dp.flags &= (UBYTE)~A2F_SUSPEND_AT_START;
     aud_a2dp_timer_stop(&aud_a2dp.tick);
     aud_a2dp_timer_stop(&aud_a2dp.ctrl_timer);
     aud_a2dp_timer_stop(&aud_a2dp.open_timer);
@@ -331,6 +332,9 @@ BTErr aud_a2dp_open(struct AudStream *s, const bd_addr_t addr, UBYTE flags, ULON
             /* the sink does not offer that rate: use the configured one */
         }
         UNUSED(s);
+        /* re-opened while a start of the closed handle is still running: the
+           new handle takes the stream over */
+        aud_a2dp.flags &= (UBYTE)~A2F_SUSPEND_AT_START;
         aud_a2dp_sync_state(BT_OK);
         return BT_OK;
     }
@@ -344,6 +348,13 @@ BTErr aud_a2dp_start(struct IOBTReq *io)
         return BTERR_BUSY;
     if (aud_a2dp.state == A2S_STREAMING)
         return BT_OK;
+    if (aud_a2dp.state == A2S_STARTING && aud_a2dp.ctrl_pending == NULL) {
+        /* a start left running by a closed handle: wait for its result */
+        aud_a2dp.flags &= (UBYTE)~A2F_SUSPEND_AT_START;
+        aud_a2dp.ctrl_pending = io;
+        aud_a2dp_timer_start(&aud_a2dp.ctrl_timer, AUD_A2DP_CTRL_MS);
+        return DEV_HELD;
+    }
     if (aud_a2dp.state != A2S_CONFIGURED || aud_a2dp.ctrl_pending != NULL)
         return BTERR_NOTREADY;
     status = a2dp_source_start_stream(aud_a2dp.a2dp_cid, aud_a2dp.local_seid);
@@ -384,6 +395,9 @@ void aud_a2dp_close(void)
     if (aud_a2dp.state == A2S_STREAMING && aud_a2dp.a2dp_cid != 0) {
         if (a2dp_source_pause_stream(aud_a2dp.a2dp_cid, aud_a2dp.local_seid) == ERROR_CODE_SUCCESS)
             aud_a2dp.state = A2S_SUSPENDING;
+    } else if (aud_a2dp.state == A2S_STARTING && aud_a2dp.a2dp_cid != 0) {
+        /* BTstack only suspends a streaming endpoint: do it at STREAM_STARTED */
+        aud_a2dp.flags |= A2F_SUSPEND_AT_START;
     }
 }
 
@@ -602,7 +616,8 @@ static void aud_a2dp_lost(BTErr err, BOOL signaling_gone)
     aud_a2dp_timer_stop(&aud_a2dp.open_timer);
     aud_a2dp_flush(BTERR_NOTCONNECTED);
     aud_a2dp_complete_ctrl(BTERR_NOTCONNECTED);
-    aud_a2dp.flags &= (UBYTE)~(A2F_SEND_REQUESTED | A2F_PREEMPTED | A2F_RESUME_AFTER_HFP);
+    aud_a2dp.flags &= (UBYTE)~(A2F_SEND_REQUESTED | A2F_PREEMPTED | A2F_RESUME_AFTER_HFP |
+                               A2F_SUSPEND_AT_START);
     if (aud_a2dp.acl != HCI_CON_HANDLE_INVALID)
         core_link_power_mode(&aud_profile_a2dp, aud_a2dp.acl, CORE_LPM_IDLE);
     aud_a2dp.state = A2S_IDLE;
@@ -728,6 +743,15 @@ void aud_a2dp_packet_handler(uint8_t type, uint16_t channel, uint8_t *p, uint16_
                 aud_a2dp.state = A2S_SUSPENDING;
             break;
         }
+        if (aud_a2dp.flags & A2F_SUSPEND_AT_START) {
+            aud_a2dp.flags &= (UBYTE)~A2F_SUSPEND_AT_START;
+            /* nobody has the stream open any more: do not leave it running */
+            if (aud_streams[A2DP_SLOT].kind == 0 && aud_a2dp.a2dp_cid != 0 &&
+                a2dp_source_pause_stream(aud_a2dp.a2dp_cid, aud_a2dp.local_seid) == ERROR_CODE_SUCCESS) {
+                aud_a2dp.state = A2S_SUSPENDING;
+                break;
+            }
+        }
         aud_a2dp.state = A2S_STREAMING;
         aud_a2dp.flags &= (UBYTE)~(A2F_REMOTE_SUSPENDED | A2F_SEND_REQUESTED);
         aud_a2dp.flags |= A2F_MARKER_NEXT;
@@ -778,8 +802,10 @@ void aud_a2dp_packet_handler(uint8_t type, uint16_t channel, uint8_t *p, uint16_
         break;
 
     case A2DP_SUBEVENT_COMMAND_REJECTED:
-        if (aud_a2dp.state == A2S_STARTING)
+        if (aud_a2dp.state == A2S_STARTING) {
             aud_a2dp.state = A2S_CONFIGURED;
+            aud_a2dp.flags &= (UBYTE)~A2F_SUSPEND_AT_START;
+        }
         else if (aud_a2dp.state == A2S_SUSPENDING)
             aud_a2dp.state = A2S_STREAMING;
         else if (aud_a2dp.state == A2S_RECONFIGURING) {

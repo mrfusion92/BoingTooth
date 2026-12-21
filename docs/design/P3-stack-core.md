@@ -356,7 +356,9 @@ a record without valid `device` line or without `end` before EOF is dropped. Pai
 - Entering `ON` (`core_on_working`): read local address (`gap_local_bd_addr`), reconcile records
   with key DBs (§7.6), apply scan mode, `core_prof_power(TRUE)`, start LE white-list
   auto-connections (§7.5), arm reconnect timer (1 s), post `BTEV_POWER` (`BTPWR_ON`), complete the
-  pending `BTCMD_POWER`, update info snapshot.
+  pending `BTCMD_POWER`, update info snapshot. Last step: `ctrl_core_working()` (P7): core's handler runs
+  after P7's in BTstack's list, so the gated requests are replayed and the POWER-on waiters completed
+  only now, when `core_is_powered()` is true (nothing happens if P7 turned the state into `BTCTRL_ERROR`).
 - `STOPPING` (`core_power_off`): stop discovery (`BTERR_ABORTED`), abort pairing, cancel jobs
   (pending `BTCMD_CONNECT` → `BTERR_ABORTED`), `gap_auto_connection_stop_all`, flush store,
   `core_prof_power(FALSE)`, `hci_power_control(HCI_POWER_OFF)` (BTstack disconnects all links while
@@ -645,7 +647,7 @@ profiles' `remote_uuids`. `SDP_EVENT_QUERY_COMPLETE` or 15 s → `record.profile
 
 | Signature | Behaviour |
 |---|---|
-| `BTErr core_init(void)` | Called by P7 on the BT task after `port_init`. Gets the TLV (`btstack_tlv_get_instance`, error `BTERR_NOT_READY` if P2 set none); `le_device_db_tlv_configure(tlv, ctx)` (must precede `sm_init`, which calls `le_device_db_init`); `hci_set_link_key_db(btstack_link_key_db_tlv_get_instance(tlv, ctx))`; `l2cap_init`; `sdp_init`; `sm_init`; `rfcomm_init`; `gatt_client_init`; registers `core_hci_handler` (`hci_add_event_handler`) and `core_sm_handler` (`sm_add_event_handler`); `core_apply_gap_defaults()`; `core_conn_init()`; `core_store_load()` (errors logged, never fatal); `core_power_request(TRUE, NULL)`. Returns `BTERR_OK` or the first error. |
+| `BTErr core_init(void)` | Called by P7 on the BT task after `port_init`. Gets the TLV (`btstack_tlv_get_instance`, error `BTERR_NOT_READY` if P2 set none); `le_device_db_tlv_configure(tlv, ctx)` (must precede `sm_init`, which calls `le_device_db_init`); `hci_set_link_key_db(btstack_link_key_db_tlv_get_instance(tlv, ctx))`; `l2cap_init`; `sdp_init`; `sm_init`; `rfcomm_init`; `gatt_client_init`; registers `core_hci_handler` (`hci_add_event_handler`) and `core_sm_handler` (`sm_add_event_handler`); `core_apply_gap_defaults()`; `core_conn_init()`; `core_power_request(TRUE, NULL)`. The device records are loaded by `core_load_records()`, which P7 calls once after every package has initialised (the parser needs the profile names) and before the first request is dispatched; it does nothing if `core_init` failed, and runs once per boot (the records stay in memory across STOP and START). Errors are logged, never fatal. Returns `BTERR_OK` or the first error. |
 | `void core_shutdown(void)` | Called by P7 before `port_stop`. Completes all pending requests with `BTERR_ABORTED`, stops discovery/pairing/jobs, `core_store_flush()`, `core_power_off()` and runs no further jobs. Idempotent. |
 | `static void core_apply_gap_defaults(void)` | All calls of §4.2. |
 | `static void core_hci_handler(uint8_t type, uint16_t ch, uint8_t *pkt, uint16_t size)` | `HCI_EVENT_PACKET` only. Power events (`BTSTACK_EVENT_STATE`, `BTSTACK_EVENT_POWERON_FAILED`, `BTSTACK_EVENT_SCAN_MODE_CHANGED`) handled here; then fan-out in fixed order: `core_disc_on_event`, `core_pair_on_event`, `core_conn_on_event`, `core_prof_on_event`. |
@@ -699,7 +701,7 @@ profiles' `remote_uuids`. `SDP_EVENT_QUERY_COMPLETE` or 15 s → `record.profile
 | `void core_store_schedule(void)` | (Re)arms the 2 s debounce timer. |
 | `BTErr core_store_flush(void)` | Writes now if dirty (§6.1 sequence); `BTERR_IO` on failure. |
 | `static BOOL core_store_parse_line(char *line, struct CoreRecord **cur)` | Grammar of §6.2. |
-| `static LONG core_store_format(UBYTE *buf, ULONG size)` | Serialises all non-pending records into a 4 KB static buffer (16 records × ~250 bytes); returns length or -1. |
+| `static LONG core_store_format(UBYTE *buf, ULONG size)` | Serialises all non-pending records into a static buffer of `CORE_STORE_BUF` bytes (`core_int.h`, derived from the writer's worst case: 16 records × ~1.1 KB, about 17.6 KB); returns length or -1. |
 
 DOS calls used: `Open`, `Read`, `Write`, `Close`, `DeleteFile`, `Rename`, `CreateDir`, `UnLock`
 (`dos.library` V37).

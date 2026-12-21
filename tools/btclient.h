@@ -36,8 +36,8 @@ void            btc_free_clone(struct IOBTReq *io);
    Returns io_Error. */
 BYTE            btc_do(struct IOBTReq *io, UWORD cmd, APTR data, ULONG len);
 
-/* English text for every IOERR_* and BTIOERR_* value (negative io_Error as
-   stored in io_Error, or a BTIOERR_* number); never NULL. */
+/* English text for every IOERR_* and BTIOERR_* value (io_Error as stored:
+   +BTIOERR_x or Exec's negative IOERR_x; -BTIOERR_x is accepted too); never NULL. */
 const char *    btc_errtext(BYTE ioerr);
 
 /* "00:11:22:33:44:55" <-> 6 bytes in display order. btc_straddr() accepts

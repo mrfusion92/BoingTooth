@@ -91,6 +91,43 @@ BOOL hw_power_shared(void)
     return hw.plat.power.shared || hw.plat.power_alt.kind != HW_PWR_NONE;
 }
 
+/* The same rule as hw_uart.c: what P2 may request with the current setup */
+static ULONG hw_power_max_baud(void)
+{
+    ULONG limit = hw.plat.max_speed != 0 ? hw.plat.max_speed : HW_BAUD_LIMIT;
+
+    if (limit > HW_BAUD_LIMIT)
+        limit = HW_BAUD_LIMIT;
+    if (limit > HW_UART_CLOCK_MAX / 16)
+        limit = HW_UART_CLOCK_MAX / 16;
+
+    if (!hw.flow_active)
+    {
+        ULONG cap = (hw.rx_mode == HW_XFER_DMA) ? 460800UL : HW_BAUD_INIT;
+
+        if (limit > cap)
+            limit = cap;
+    }
+
+    return limit;
+}
+
+/* The UART is already open with flow control off after an earlier failed probe
+   and the chip was powered again: turn the lines on so that the new probe can
+   really run (hw_uart_open() does the same for a UART opened later). */
+static void hw_power_flow_rearm(void)
+{
+    if (hw.flow_active || !hw.plat.flow_wired || (hw.policy & HW_POLICY_NO_FLOW) || (hw.flags & HWF_QUIESCED))
+        return;
+
+    hw.flow_active = 1;
+    hw.flags |= HWF_FLOW_ACTIVE;
+    hw_gpio_setup_uart(1);
+    hw.cr_base = (UWORD)((hw.cr_base & ~UART_CR_RTS) | UART_CR_RTSEN | UART_CR_CTSEN);
+    HW_WR(UART_CR, hw.cr_base);
+    hw.max_baud = hw_power_max_baud();
+}
+
 BTErr hw_power(BOOL on)
 {
     const struct HWPowerLine *pri = &hw.plat.power;
@@ -161,6 +198,8 @@ BTErr hw_power(BOOL on)
                 hw_power_log_pins("after power-on");
             hw.power_state = HW_PSTATE_ON;
             hw.cts_probe_pending = 1;
+            hw.flags &= ~HWF_FLOW_CONFIRMED;
+            hw.flow_failed = 0;                 /* a new chip run: the probe may succeed this time */
         }
     }
     else
@@ -193,30 +232,12 @@ BTErr hw_power(BOOL on)
 
     /* With the chip up and the UART open the flow control lines can be checked now */
     if (on && err == BT_OK && (hw.flags & HWF_UART_OPEN))
-        hw_power_cts_probe();
-
-    return err;
-}
-
-/* The same rule as hw_uart.c: what P2 may request with the current setup */
-static ULONG hw_power_max_baud(void)
-{
-    ULONG limit = hw.plat.max_speed != 0 ? hw.plat.max_speed : HW_BAUD_LIMIT;
-
-    if (limit > HW_BAUD_LIMIT)
-        limit = HW_BAUD_LIMIT;
-    if (limit > HW_UART_CLOCK_MAX / 16)
-        limit = HW_UART_CLOCK_MAX / 16;
-
-    if (!hw.flow_active)
     {
-        ULONG cap = (hw.rx_mode == HW_XFER_DMA) ? 460800UL : HW_BAUD_INIT;
-
-        if (limit > cap)
-            limit = cap;
+        hw_power_flow_rearm();
+        hw_power_cts_probe();
     }
 
-    return limit;
+    return err;
 }
 
 void hw_power_cts_probe(void)
@@ -256,6 +277,7 @@ void hw_power_cts_probe(void)
     /* The lines are not there (or the chip does not drive them): flow control
        off, and our RTS held asserted for a chip that does look at it */
     hw.flow_active = 0;
+    hw.flow_failed = 1;
     hw.flags &= ~HWF_FLOW_ACTIVE;
     hw.cr_base = (UWORD)((hw.cr_base & ~(UART_CR_RTSEN | UART_CR_CTSEN)) | UART_CR_RTS);
     HW_WR(UART_CR, hw.cr_base);

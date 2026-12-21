@@ -23,6 +23,7 @@
 #include "dev.h"
 #include "libc_min.h"
 #include "port/port.h"
+#include "core/core.h"
 
 #define MAX_STOP_REQS  4
 
@@ -180,6 +181,7 @@ static BTErr stack_run_once(void)
     err = modules_init();                       /* hw, port, ctrl, core, hid, ser, aud */
     if (err != BT_OK)
         return err;
+    core_load_records();                        /* profiles are registered; before the first request */
 
     if (so->so_Flags & CSO_RESET)
         port_force_recovery();

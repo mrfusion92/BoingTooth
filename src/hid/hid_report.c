@@ -110,16 +110,43 @@ static void hr_consumer_apply(struct HidDev *d, const UWORD *now, UBYTE n_now)
     d->consumer_n = n_now;
 }
 
-/* The collected values of one pad report. */
-struct HrPad {
-    ULONG buttons;
-    LONG  val[HAX_COUNT];
-    UBYTE have[HAX_COUNT];
-};
+/* Owner token of the report: 1 + service * HID_MAX_RID + index of its ID. */
+static UBYTE hr_token(const struct HidCaps *c, UBYTE service, UBYTE rid)
+{
+    UBYTE i = 0;
 
-static void hr_pad_finish(struct HidDev *d, UBYTE service, struct HrPad *p)
+    if (c->uses_ids) {
+        for (i = 0; i < c->n_rid; i++) {
+            if (c->rid[i] == rid)
+                break;
+        }
+        if (i >= c->n_rid)
+            i = 0;
+    }
+    return (UBYTE)(1 + service * HID_MAX_RID + i);
+}
+
+/* TRUE if keys can come from more than one report ID. */
+static BOOL hr_kbd_multi(const struct HidDev *d, const struct HidCaps *c)
+{
+    UBYTE i, n = 0;
+
+    if (d->n_services > 1)
+        return TRUE;
+    if (!c->uses_ids)
+        return FALSE;
+    for (i = 0; i < c->n_rid; i++) {
+        if (c->rid_kind[i] & HIDK_KEYBOARD)
+            n++;
+    }
+    return n > 1;
+}
+
+static void hr_pad_finish(struct HidDev *d, UBYTE service)
 {
     const struct HidCaps *c = &d->caps[service];
+    struct HidPadState *p = &d->pad_st;
+    ULONG buttons = p->buttons;
     WORD axes[BTPAD_AXES];
     UBYTE hat = BTHAT_CENTER;
     UBYTE ax_rx, ax_ry, ax_lt, ax_rt;
@@ -143,8 +170,8 @@ static void hr_pad_finish(struct HidDev *d, UBYTE service, struct HrPad *p)
     if (p->have[ax_lt]) axes[BTPAD_AX_LT] = hr_trigger(&c->axis[ax_lt], p->val[ax_lt]);
     if (p->have[ax_rt]) axes[BTPAD_AX_RT] = hr_trigger(&c->axis[ax_rt], p->val[ax_rt]);
 
-    if (axes[BTPAD_AX_LT] > TRIGGER_BUTTON) p->buttons |= BTPAD_B_L2;
-    if (axes[BTPAD_AX_RT] > TRIGGER_BUTTON) p->buttons |= BTPAD_B_R2;
+    if (axes[BTPAD_AX_LT] > TRIGGER_BUTTON) buttons |= BTPAD_B_L2;
+    if (axes[BTPAD_AX_RT] > TRIGGER_BUTTON) buttons |= BTPAD_B_R2;
 
     if (p->have[HAX_HAT]) {
         LONG h = p->val[HAX_HAT] - c->axis[HAX_HAT].min;
@@ -152,14 +179,14 @@ static void hr_pad_finish(struct HidDev *d, UBYTE service, struct HrPad *p)
         if (c->axis[HAX_HAT].valid && h >= 0 && h <= 7 &&
             c->axis[HAX_HAT].max - c->axis[HAX_HAT].min == 7) {
             hat = (UBYTE)h;
-            if (hat == 7 || hat == 0 || hat == 1) p->buttons |= BTPAD_B_UP;
-            if (hat == 1 || hat == 2 || hat == 3) p->buttons |= BTPAD_B_RIGHT;
-            if (hat == 3 || hat == 4 || hat == 5) p->buttons |= BTPAD_B_DOWN;
-            if (hat == 5 || hat == 6 || hat == 7) p->buttons |= BTPAD_B_LEFT;
+            if (hat == 7 || hat == 0 || hat == 1) buttons |= BTPAD_B_UP;
+            if (hat == 1 || hat == 2 || hat == 3) buttons |= BTPAD_B_RIGHT;
+            if (hat == 3 || hat == 4 || hat == 5) buttons |= BTPAD_B_DOWN;
+            if (hat == 5 || hat == 6 || hat == 7) buttons |= BTPAD_B_LEFT;
         }
     }
 
-    pad_update(d->pad_slot, p->buttons, axes, hat, d->ds4_battery);
+    pad_update(d->pad_slot, buttons, axes, hat, d->ds4_battery);
 }
 
 /* ---- entry points ------------------------------------------------------- */
@@ -167,16 +194,19 @@ static void hr_pad_finish(struct HidDev *d, UBYTE service, struct HrPad *p)
 void hid_report_input(struct HidDev *d, UBYTE service, const UBYTE *rep, UWORD len)
 {
     const struct HidCaps *c;
+    struct HidPadState *ps = &d->pad_st;
     btstack_hid_parser_t parser;
     const UBYTE *desc;
     UWORD dlen, page, usage;
     int32_t value;
-    UBYTE kind;
+    UBYTE kind, token = 0;
     BOOL kbd, mouse, pad, cons, have_cons = FALSE, rollover = FALSE;
-    UBYTE mbuttons = 0, n_cons = 0;
+    BOOL kbd_seen = FALSE, mouse_seen = FALSE, pad_seen = FALSE, multi = FALSE;
+    UBYTE mpressed = 0, mmask = 0, n_cons = 0;
+    ULONG ppressed = 0, pmask = 0, bit;
     LONG dx = 0, dy = 0, wheel = 0, pan = 0;
     UWORD cons_now[8];
-    struct HrPad hp;
+    UBYTE mine[32];
 
     if (service >= d->n_services || len == 0 || d->state != HDS_READY)
         return;
@@ -196,9 +226,18 @@ void hid_report_input(struct HidDev *d, UBYTE service, const UBYTE *rep, UWORD l
     if (desc == NULL || dlen == 0)
         return;
 
-    memset(&hp, 0, sizeof hp);
-    if ((kind & HIDK_KEYBOARD) && d->kbd_slot >= 0)
+    /* Only what a report carries is updated: a report without fields of a
+       kind (a battery report in a pad collection, motion without buttons)
+       must not release that kind. Whether a field is present comes from the
+       descriptor, not from its value: an all-zero key report is a release. */
+    if ((kind & HIDK_KEYBOARD) && d->kbd_slot >= 0) {
         inp_kbd_begin(d->kbd_slot);
+        multi = hr_kbd_multi(d, c);
+        if (multi) {
+            token = hr_token(c, service, c->uses_ids ? rep[0] : 0);
+            memset(mine, 0, sizeof mine);
+        }
+    }
 
     btstack_hid_parser_init(&parser, desc, dlen, HID_REPORT_TYPE_INPUT, rep, len);
     while (btstack_hid_parser_has_more(&parser)) {
@@ -208,15 +247,21 @@ void hid_report_input(struct HidDev *d, UBYTE service, const UBYTE *rep, UWORD l
         case PAGE_KEYBOARD:
             if (!(kind & HIDK_KEYBOARD) || d->kbd_slot < 0)
                 break;
+            kbd_seen = TRUE;
             if (usage == USAGE_ROLLOVER && value != 0)
                 rollover = TRUE;
-            else if (usage >= 0x04 && usage <= 0xE7 && value != 0)
-                inp_kbd_usage(d->kbd_slot, usage, TRUE);
+            else if (usage >= 0x04 && usage <= 0xE7 && value != 0) {
+                if (multi)
+                    mine[usage >> 3] |= (UBYTE)(1 << (usage & 7));
+                else
+                    inp_kbd_usage(d->kbd_slot, usage, TRUE);
+            }
             break;
 
         case PAGE_CONSUMER:
             if (usage == CONSUMER_PAN && mouse) {
                 pan = value;
+                mouse_seen = TRUE;
             } else if (cons) {
                 have_cons = TRUE;
                 if (usage != 0 && value != 0 && n_cons < 8)
@@ -225,12 +270,30 @@ void hid_report_input(struct HidDev *d, UBYTE service, const UBYTE *rep, UWORD l
             break;
 
         case PAGE_BUTTON:
-            if (usage < 1 || value == 0)
+            if (!(parser.descriptor_usage_item.descriptor_item.item_value & 2)) {
+                /* Array field: it lists the buttons that are down (0 = none),
+                   so it speaks for all of them. */
+                if (pad) {
+                    pad_seen = TRUE;
+                    pmask = ~0UL;
+                } else if (mouse) {
+                    mouse_seen = TRUE;
+                    mmask = 0x0F;
+                }
+            }
+            if (usage < 1)
                 break;
-            if (pad && !(mouse && !(kind & HIDK_PAD))) {
-                hp.buttons |= hid_quirk_map_button(d, usage);
+            if (pad) {
+                bit = hid_quirk_map_button(d, usage);
+                pad_seen = TRUE;
+                pmask |= bit;
+                if (value != 0)
+                    ppressed |= bit;
             } else if (mouse && usage <= 4) {
-                mbuttons |= (UBYTE)(1 << (usage - 1));
+                mouse_seen = TRUE;
+                mmask |= (UBYTE)(1 << (usage - 1));
+                if (value != 0)
+                    mpressed |= (UBYTE)(1 << (usage - 1));
             }
             break;
 
@@ -239,47 +302,61 @@ void hid_report_input(struct HidDev *d, UBYTE service, const UBYTE *rep, UWORD l
             case 0x30: case 0x31:
                 if (mouse && !pad) {
                     if (c->axis[usage == 0x30 ? HAX_X : HAX_Y].relative) {
+                        mouse_seen = TRUE;
                         if (usage == 0x30) dx = value; else dy = value;
                     }
                 } else if (pad) {
                     UBYTE a = (usage == 0x30) ? HAX_X : HAX_Y;
-                    hp.val[a] = value;
-                    hp.have[a] = 1;
+                    ps->val[a] = value;
+                    ps->have[a] = 1;
+                    pad_seen = TRUE;
                 }
                 break;
             case 0x32: case 0x33: case 0x34: case 0x35: {
                 UBYTE a = (UBYTE)(HAX_Z + (usage - 0x32));
                 if (pad) {
-                    hp.val[a] = value;
-                    hp.have[a] = 1;
+                    ps->val[a] = value;
+                    ps->have[a] = 1;
+                    pad_seen = TRUE;
                 }
                 break;
             }
             case 0x38:
-                if (mouse)
+                if (mouse) {
                     wheel = value;
+                    mouse_seen = TRUE;
+                }
                 break;
             case 0x39:
                 if (pad) {
-                    hp.val[HAX_HAT] = value;
-                    hp.have[HAX_HAT] = 1;
+                    ps->val[HAX_HAT] = value;
+                    ps->have[HAX_HAT] = 1;
+                    pad_seen = TRUE;
                 }
                 break;
-            case 0x90: if (pad && value) hp.buttons |= BTPAD_B_UP;    break;
-            case 0x91: if (pad && value) hp.buttons |= BTPAD_B_DOWN;  break;
-            case 0x92: if (pad && value) hp.buttons |= BTPAD_B_RIGHT; break;
-            case 0x93: if (pad && value) hp.buttons |= BTPAD_B_LEFT;  break;
+            case 0x90: case 0x91: case 0x92: case 0x93:
+                if (pad) {
+                    bit = usage == 0x90 ? BTPAD_B_UP : usage == 0x91 ? BTPAD_B_DOWN :
+                          usage == 0x92 ? BTPAD_B_RIGHT : BTPAD_B_LEFT;
+                    pad_seen = TRUE;
+                    pmask |= bit;
+                    if (value != 0)
+                        ppressed |= bit;
+                }
+                break;
             default: break;
             }
             break;
 
         case PAGE_SIMULATION:
             if (pad && usage == 0xC5) {
-                hp.val[HAX_BRAKE] = value;
-                hp.have[HAX_BRAKE] = 1;
+                ps->val[HAX_BRAKE] = value;
+                ps->have[HAX_BRAKE] = 1;
+                pad_seen = TRUE;
             } else if (pad && usage == 0xC4) {
-                hp.val[HAX_ACCEL] = value;
-                hp.have[HAX_ACCEL] = 1;
+                ps->val[HAX_ACCEL] = value;
+                ps->have[HAX_ACCEL] = 1;
+                pad_seen = TRUE;
             }
             break;
 
@@ -288,17 +365,39 @@ void hid_report_input(struct HidDev *d, UBYTE service, const UBYTE *rep, UWORD l
         }
     }
 
-    if ((kind & HIDK_KEYBOARD) && d->kbd_slot >= 0) {
-        if (rollover)
+    if (kbd_seen) {
+        if (rollover) {
+            /* phantom state: keep the previous keys, and their owners */
             inp_kbd_rollover(d->kbd_slot);
+        } else if (multi) {
+            UWORD u;
+
+            /* Keys of this report are down and owned by it; its previous keys
+               that are gone are up; keys of other report IDs stay down. */
+            for (u = 0x04; u <= 0xE7; u++) {
+                if (mine[u >> 3] & (1 << (u & 7))) {
+                    if (d->kbd_owner[u] == 0)
+                        d->kbd_owner[u] = token;
+                    inp_kbd_usage(d->kbd_slot, u, TRUE);
+                } else if (d->kbd_owner[u] == token) {
+                    d->kbd_owner[u] = 0;
+                } else if (d->kbd_owner[u] != 0) {
+                    inp_kbd_usage(d->kbd_slot, u, TRUE);
+                }
+            }
+        }
         inp_kbd_end(d->kbd_slot);
     }
     if (have_cons)
         hr_consumer_apply(d, cons_now, n_cons);
-    if (mouse)
-        inp_mouse_report(d->mouse_slot, mbuttons, dx, dy, wheel, pan);
-    if (pad)
-        hr_pad_finish(d, service, &hp);
+    if (mouse_seen) {
+        d->mouse_btn = (UBYTE)((d->mouse_btn & ~mmask) | mpressed);
+        inp_mouse_report(d->mouse_slot, d->mouse_btn, dx, dy, wheel, pan);
+    }
+    if (pad_seen) {
+        ps->buttons = (ps->buttons & ~pmask) | ppressed;
+        hr_pad_finish(d, service);
+    }
 }
 
 void hid_report_release_all(struct HidDev *d)
@@ -312,6 +411,9 @@ void hid_report_release_all(struct HidDev *d)
         d->kbd_slot = -1;
     }
     d->consumer_n = 0;
+    memset(d->kbd_owner, 0, sizeof d->kbd_owner);
+    d->mouse_btn = 0;
+    memset(&d->pad_st, 0, sizeof d->pad_st);
     if (d->mouse_slot >= 0) {
         inp_mouse_close(d->mouse_slot);
         d->mouse_slot = -1;

@@ -153,7 +153,7 @@ void obx_name_shorten(char *name, ULONG max, ULONG ext_max)
 
 void obx_name_sanitise(const char *in, char *out, ULONG size, const char *type)
 {
-    const char *p, *start, *end;
+    const char *p, *start, *end, *cut, *dot;
     ULONG n = 0, limit;
 
     if (size == 0)
@@ -172,9 +172,33 @@ void obx_name_sanitise(const char *in, char *out, ULONG size, const char *type)
     while (end > start && (end[-1] == ' ' || end[-1] == '.'))
         end--;
 
-    for (p = start; p < end && n + 1 < limit; p++) {
-        UBYTE c = (UBYTE)*p;
+    /* 3. over 107 bytes: the extension (from 'dot') is copied after the first
+       part of the name (up to 'cut'), as obx_name_shorten() does */
+    cut = dot = end;
+    if (limit > 2 && (ULONG)(end - start) > limit - 1) {
+        while (dot > start && dot[-1] != '.')
+            dot--;
+        if (dot > start + 1) {
+            ULONG extlen;
 
+            dot--;                              /* the last '.' */
+            extlen = (ULONG)(end - dot);
+            if (extlen > OBX_NAME_EXT_MAX + 1)
+                extlen = OBX_NAME_EXT_MAX + 1;
+            if (extlen > limit - 2)
+                extlen = limit - 2;
+            cut = start + (limit - 1 - extlen);
+        }
+    }
+
+    for (p = start; p < end && n + 1 < limit; p++) {
+        UBYTE c;
+
+        if (p == cut) {
+            p = dot;
+            cut = end;
+        }
+        c = (UBYTE)*p;
         if (c == ':' || c == '/' || c == '*' || c == '?' || c == '#' || c == '"' ||
             c < 0x20 || (c >= 0x7F && c <= 0x9F))
             c = '_';
@@ -191,10 +215,7 @@ void obx_name_sanitise(const char *in, char *out, ULONG size, const char *type)
             def = OBX_DEFNAME_VCAL;
         strncpy(out, def, limit - 1);
         out[limit - 1] = 0;
-        return;
     }
-    /* 3. over 107 bytes: shorten, keeping the extension */
-    obx_name_shorten(out, limit - 1, OBX_NAME_EXT_MAX);
 }
 
 /* ---------------------------------------------------------------------- */

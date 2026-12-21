@@ -112,10 +112,24 @@ static void ctrl_set_state(UBYTE state)
            state == BTCTRL_OFF ? "off" : state == BTCTRL_INITIALIZING ? "initializing" :
            state == BTCTRL_WORKING ? "working" : state == BTCTRL_HALTING ? "halting" :
            state == BTCTRL_SLEEPING ? "sleeping" : "error");
-    dispatch_gate_run(state);
-    power_waiters(state, FALSE);
+    /* WORKING: the gate and the POWER waiters wait for core, whose handler
+       runs after this one (registration order) and has not set power ON yet;
+       core calls ctrl_core_working() when it has. */
+    if (state != BTCTRL_WORKING) {
+        dispatch_gate_run(state);
+        power_waiters(state, FALSE);
+    }
     info_refresh();
     dev_post_state();
+}
+
+void ctrl_core_working(void)
+{
+    if (DevBase->db_CtrlState != BTCTRL_WORKING)
+        return;                         /* ERROR (firmware missing): the gate was failed already */
+    dispatch_gate_run(BTCTRL_WORKING);
+    power_waiters(BTCTRL_WORKING, FALSE);
+    info_refresh();
 }
 
 static void ctrl_hci_handler(uint8_t type, uint16_t ch, uint8_t *packet, uint16_t size)

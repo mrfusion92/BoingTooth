@@ -163,7 +163,7 @@ static ULONG hw_timer_need(ULONG now)
         else
             iv = 4000;
 
-        if (hw.realtime && iv > 1000 && hw.rx_mode == HW_XFER_POLL)
+        if (hw.realtime && iv > 1000)
             iv = 1000;
 
         need = iv;

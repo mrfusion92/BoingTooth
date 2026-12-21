@@ -820,10 +820,10 @@ ALT3 input.
 
 ### 8.4 CTS probe (flow-control confirmation)
 
-Runs once per power-on when both the UART is open with `flow_wired` and the line is on:
+Runs once per power-on when both the UART is open with `flow_wired` and the line is on (a power-on re-enables flow control first if an earlier failed probe had switched it off, even with the UART already open):
 poll `FR.CTS` every 1 ms for up to 50 ms. Seen → `HWF_FLOW_CONFIRMED`. Never seen → CTSEN and
 RTSEN cleared in `cr_base`, `HWF_FLOW_ACTIVE` cleared, warning logged, `max_baud` recomputed
-(§10.5). The chip asserts its RTS once it runs (UNVERIFIED; F5 T4). Policy `NO_FLOW` skips it.
+(§10.5). A failed probe is remembered (`flow_failed`) across every re-open of the UART (baud hunt, resync, close/open) until the next `hw_power(TRUE)`, which clears it and arms a new probe; on shared-line boards `hw_power(FALSE)` leaves the chip on but the next `hw_power(TRUE)` still probes again. The chip asserts its RTS once it runs (UNVERIFIED; F5 T4). Policy `NO_FLOW` skips it.
 
 ### 8.5 State machine
 
@@ -1042,7 +1042,12 @@ Start: `rx_cons = 0`; arm segments 0..14; `DMACR |= RXDMAE`.
 `hw_dma_rx_collect(dst, max)` → bytes:
 1. Current segment `s = rx_cons / 256`; end of readable words: if the channel is active and
    `CONBLK_AD == bus(cb[s])`, `(DEST_AD − rx_ring_bus) / 4`; otherwise the segment end.
-2. `CachePostDMA` over the lines from `rx_cons` to that end.
+2. `CachePostDMA` over the lines from `rx_cons` to that end, **only if** `rx_cons` is at or above
+   `rx_known`, the write front seen by the last look (words below it were read after an
+   invalidate and found written, so they are final); the front is then searched again from
+   `rx_cons`. Reads served below the front (the 1-byte / header / payload reads of H4) do no
+   cache operation and no register access; `rx_known` is reset when a segment is re-armed, at
+   start, stop and setup. Reasoning in the comment above `hw_dma_rx_collect()`.
 3. For each word: sentinel → stop; `flags = (w >> 8) & 0xF` → stats (FE, PE, BE, OE); BE → drop;
    else `*dst++ = w & 0xFF`. `rx_cons++`.
 4. When `rx_cons` crosses into the next segment, the finished segment is popped from `q` and
@@ -1151,7 +1156,9 @@ BTstack forever; the block is reported as sent and P2's HCI command timeout reco
 
 One `timerequest` on `UNIT_MICROHZ`, port signal on the BT task. Needed when:
 - RX is DMA or POLL (always while open): interval 1 ms if a byte arrived in the last 50 ms or a
-  receive has partial data, else 4 ms; POLL without flow control: 0.5 ms always.
+  receive has partial data, else 4 ms; POLL without flow control: 0.5 ms always. `last_rx_us` is
+  set by the PIO drain and, in DMA mode, when `hw_dma_rx_collect()` finds new words. While
+  `hw_set_realtime(TRUE)` (SCO) the interval is at most 1 ms in DMA and POLL mode.
 - TX is DMA or POLL with a block in flight: DMA → remaining expected time (≥ 250 µs);
   POLL → 250 µs.
 `hw_timer_schedule()` takes the earliest need; if a request is armed with a deadline later than

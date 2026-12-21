@@ -33,9 +33,16 @@ static struct Gadget *gad[G_COUNT];
 static struct Menu   *menu;
 static char statusbuf[128];
 static char msgbuf[128];
-static LONG sel = -1;
+/* The selection and the first click are kept by device address, not by list
+   index: the list is re-sorted whenever a device changes. */
+static UBYTE sel_addr[6];
+static BOOL  sel_valid;
 static ULONG click_s, click_m;
-static LONG  click_sel = -1;
+static UBYTE click_addr[6];
+static BOOL  click_valid;
+static UBYTE long_addr[6];              /* target of the running long operation */
+static BOOL  long_valid;
+static BOOL  list_detached;
 static UWORD blocked;
 static struct Requester block_req;
 static BOOL block_active;
@@ -85,7 +92,17 @@ static void message_err(const char *what, BYTE err)
 
 static struct DLEntry *selected(void)
 {
-    return sel >= 0 ? dl_get(sel) : NULL;
+    return sel_valid ? dl_get(dl_find(sel_addr)) : NULL;
+}
+
+/* Starts a long operation on a device and remembers which one. */
+static BOOL start_long(UWORD cmd, const UBYTE addr[6], UBYTE type)
+{
+    if (!bio_long(cmd, addr, type, 0))
+        return FALSE;
+    memcpy(long_addr, addr, 6);
+    long_valid = TRUE;
+    return TRUE;
 }
 
 static void update_buttons(void)
@@ -104,17 +121,32 @@ static void update_buttons(void)
     set_disabled(G_FILEEX, blocked != 0);
 }
 
-void gui_refresh_list(void)
+/* Called by the list model before it adds, removes, reorders or rewrites a
+   node: the listview reads the nodes from Intuition's context. Does nothing
+   when already detached. gui_refresh_list() attaches the list again. */
+void gui_list_detach(void)
 {
-    if (!gui_window)
+    if (!gui_window || list_detached)
         return;
     GT_SetGadgetAttrs(gad[G_LIST], gui_window, NULL, GTLV_Labels, (ULONG)~0, TAG_DONE);
-    if (sel >= dl_count())
-        sel = -1;
+    list_detached = TRUE;
+}
+
+void gui_refresh_list(void)
+{
+    LONG idx;
+
+    if (!gui_window)
+        return;
+    gui_list_detach();
+    idx = sel_valid ? dl_find(sel_addr) : -1;
+    if (idx < 0)
+        sel_valid = FALSE;
     GT_SetGadgetAttrs(gad[G_LIST], gui_window, NULL,
                       GTLV_Labels, (ULONG)dl_exec_list(),
-                      GTLV_Selected, (ULONG)(sel >= 0 ? sel : ~0),
+                      GTLV_Selected, (ULONG)(idx >= 0 ? idx : ~0),
                       TAG_DONE);
+    list_detached = FALSE;
     update_buttons();
 }
 
@@ -277,6 +309,7 @@ BOOL gui_open(void)
         glist = NULL;
         return FALSE;
     }
+    list_detached = FALSE;
     GT_RefreshWindow(gui_window, NULL);
     menu = CreateMenusA(newmenu, NULL);
     if (menu && LayoutMenus(menu, prefs.ps_VisualInfo, GTMN_NewLookMenus, TRUE, TAG_DONE))
@@ -326,7 +359,7 @@ void gui_on_search_done(LONG found, BYTE err)
 
 void gui_on_long_done(UWORD cmd, BYTE err)
 {
-    struct DLEntry *e = selected();
+    struct DLEntry *e = long_valid ? dl_get(dl_find(long_addr)) : NULL;
     const char *name = e ? e->de_Name : "device";
     const char *what = "Operation";
 
@@ -489,7 +522,7 @@ static void do_menu(UWORD code)
 
 static void do_pair(struct DLEntry *e)
 {
-    if (!bio_long(BTCMD_PAIR, e->de_Addr, e->de_AddrType, 0))
+    if (!start_long(BTCMD_PAIR, e->de_Addr, e->de_AddrType))
         return;
     snprintf(msgbuf, sizeof(msgbuf), "Pairing with %s...", e->de_Name);
     set_text(G_MESSAGE, msgbuf);
@@ -499,14 +532,19 @@ static void do_pair(struct DLEntry *e)
 static void do_forget(struct DLEntry *e)
 {
     struct EasyStruct es;
+    UBYTE addr[6], type = e->de_AddrType;
+    char name[BT_NAME_LEN];
 
+    memcpy(addr, e->de_Addr, 6);
+    strncpy(name, e->de_Name, sizeof(name) - 1);
+    name[sizeof(name) - 1] = 0;
     es.es_StructSize = sizeof(es);
     es.es_Flags = 0;
     es.es_Title = (UBYTE *)"BoingTooth";
     es.es_TextFormat = (UBYTE *)"Forget %s?\nIts pairing is removed.";
     es.es_GadgetFormat = (UBYTE *)"Forget|Cancel";
-    if (EasyRequest(gui_window, &es, NULL, (ULONG)e->de_Name) == 1)
-        if (bio_long(BTCMD_UNPAIR, e->de_Addr, e->de_AddrType, 0))
+    if (EasyRequest(gui_window, &es, NULL, (ULONG)name) == 1)
+        if (start_long(BTCMD_UNPAIR, addr, type))
             update_buttons();
 }
 
@@ -529,11 +567,11 @@ static void do_button(UWORD id)
         if (e) do_pair(e);
         break;
     case G_CONNECT:
-        if (e && bio_long(BTCMD_CONNECT, e->de_Addr, e->de_AddrType, 0))
+        if (e && start_long(BTCMD_CONNECT, e->de_Addr, e->de_AddrType))
             update_buttons();
         break;
     case G_DISCONNECT:
-        if (e && bio_long(BTCMD_DISCONNECT, e->de_Addr, e->de_AddrType, 0))
+        if (e && start_long(BTCMD_DISCONNECT, e->de_Addr, e->de_AddrType))
             update_buttons();
         break;
     case G_FORGET:
@@ -569,26 +607,31 @@ static void do_gadget(struct Gadget *g, UWORD code)
         ULONG s, m;
         struct DLEntry *e;
 
-        sel = code;
+        e = dl_get(code);
+        sel_valid = e != NULL;
+        if (e)
+            memcpy(sel_addr, e->de_Addr, 6);
         CurrentTime(&s, &m);
         update_buttons();
-        if (click_sel == sel && DoubleClick(click_s, click_m, s, m)) {
-            e = selected();
-            if (e) {
-                if (e->de_Flags & (BTDF_PAIRED | BTDF_BONDED))
-                    dw_open(e);
-                else
-                    do_pair(e);
-            }
-            click_sel = -1;
-        } else {
-            click_sel = sel;
+        if (e && click_valid && memcmp(click_addr, e->de_Addr, 6) == 0 &&
+            DoubleClick(click_s, click_m, s, m)) {
+            if (e->de_Flags & (BTDF_PAIRED | BTDF_BONDED))
+                dw_open(e);
+            else
+                do_pair(e);
+            click_valid = FALSE;
+        } else if (e) {
+            memcpy(click_addr, e->de_Addr, 6);
+            click_valid = TRUE;
             click_s = s;
             click_m = m;
+        } else {
+            click_valid = FALSE;
         }
         break;
     }
     case G_POWER:
+        long_valid = FALSE;
         if (!bio_long(BTCMD_POWER, NULL, 0, (g->Flags & GFLG_SELECTED) ? 1 : 0))
             gui_refresh_status();
         update_buttons();

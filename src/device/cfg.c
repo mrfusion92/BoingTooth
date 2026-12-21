@@ -126,17 +126,95 @@ static char *trim(char *s)
     return s;
 }
 
-/* Removes a comment: '#' at the start or after white space. */
+/* Removes a comment: '#' after white space. A value may start with '#'
+   (NAME=#1); whole comment lines are skipped by the caller. */
 static void cut_comment(char *line)
 {
     char *s;
 
     for (s = line; *s; s++) {
-        if (*s == '#' && (s == line || s[-1] == ' ' || s[-1] == '\t')) {
+        if (*s == '#' && s != line && (s[-1] == ' ' || s[-1] == '\t')) {
             *s = 0;
             break;
         }
     }
+}
+
+/* A quoted value ("...") keeps '#', spaces and any byte. Escapes: \\ \" \n \r \t
+   and \xHH. In place; FALSE (string untouched) if the closing quote is missing,
+   then the value is read the old way, as plain text. Anything after the
+   closing quote (a comment) is dropped. */
+static int hexval(int c)
+{
+    c = lower(c);
+    if (c >= '0' && c <= '9')
+        return c - '0';
+    if (c >= 'a' && c <= 'f')
+        return c - 'a' + 10;
+    return -1;
+}
+
+static BOOL unquote(char *s)
+{
+    const char *r;
+    char *w;
+
+    for (r = s + 1; *r && *r != '"'; r++)
+        if (*r == '\\' && r[1])
+            r++;
+    if (*r != '"')
+        return FALSE;
+    w = s;
+    for (r = s + 1; *r != '"'; r++) {
+        char c = *r;
+
+        if (c == '\\' && r[1]) {
+            r++;
+            c = *r;
+            if (c == 'n') c = '\n';
+            else if (c == 'r') c = '\r';
+            else if (c == 't') c = '\t';
+            else if (c == 'x' && hexval((UBYTE)r[1]) >= 0 && r[1] && hexval((UBYTE)r[2]) >= 0 && r[2]) {
+                c = (char)(hexval((UBYTE)r[1]) * 16 + hexval((UBYTE)r[2]));
+                r += 2;
+            }
+        }
+        *w++ = c;
+    }
+    *w = 0;
+    return TRUE;
+}
+
+/* Writes s as "..." into out; returns the length (without NUL), 0 if it does
+   not fit. Worst case is 4 bytes per input byte plus the quotes. */
+static ULONG quote_str(char *out, ULONG size, const char *s)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    ULONG n = 0;
+
+    if (size < 3)
+        return 0;
+    out[n++] = '"';
+    for (; *s; s++) {
+        UBYTE c = (UBYTE)*s;
+
+        if (n + 6 > size)
+            return 0;
+        if (c == '"' || c == '\\') {
+            out[n++] = '\\';
+            out[n++] = (char)c;
+        } else if (c < 0x20 || c == 0x7F) {
+            out[n++] = '\\';
+            out[n++] = 'x';
+            out[n++] = hex[c >> 4];
+            out[n++] = hex[c & 15];
+        } else {
+            out[n++] = (char)c;
+        }
+    }
+    out[n++] = '"';
+    out[n] = 0;
+    return n;
 }
 
 /* ---- enumerations ------------------------------------------------------- */
@@ -434,7 +512,7 @@ static BOOL apply_kv(struct BTConfig *c, const char *key, const char *val)
 BTErr cfg_read_file(CONST_STRPTR path, struct BTConfig *c)
 {
     BPTR fh;
-    char line[256];
+    char line[512];             /* a NAME or SNOOPFILE line is ~450 bytes at most */
 
     cfg_defaults(c);
     fh = Open((STRPTR)path, MODE_OLDFILE);
@@ -443,9 +521,8 @@ BTErr cfg_read_file(CONST_STRPTR path, struct BTConfig *c)
     while (FGets(fh, line, sizeof(line))) {
         char *eq, *key, *val;
 
-        cut_comment(line);
         key = trim(line);
-        if (!*key)
+        if (!*key || *key == '#')
             continue;
         eq = strchr(key, '=');
         if (!eq) {
@@ -455,6 +532,10 @@ BTErr cfg_read_file(CONST_STRPTR path, struct BTConfig *c)
         *eq = 0;
         val = trim(eq + 1);
         key = trim(key);
+        if (*val != '"' || !unquote(val)) {
+            cut_comment(eq + 1);
+            val = trim(eq + 1);
+        }
         if (!apply_kv(c, key, val))
             BT_LOG(BTLOG_WARN, BTMOD_CFG, "%s: bad value for %s, default used", path, key);
     }
@@ -465,17 +546,21 @@ BTErr cfg_read_file(CONST_STRPTR path, struct BTConfig *c)
 
 /* ---- file writing ------------------------------------------------------- */
 
+#define CFG_TEXT_SIZE   2048    /* the whole file, quoted strings at their longest */
+
 static ULONG build_text(char *out, ULONG size, const struct BTConfig *c)
 {
     ULONG n = 0;
 
+#define PUT_QUOTED(key, s) \
+    do { PUT(key "="); n += quote_str(out + n, size - n, s); PUT("\n"); } while (0)
 #define PUT(...) \
     do { int r_ = snprintf(out + n, size - n, __VA_ARGS__); \
          if (r_ > 0 && (ULONG)r_ < size - n) n += (ULONG)r_; } while (0)
 
     PUT("# BoingTooth settings - written by SYS:Prefs/BoingTooth\n");
     PUT("VERSION=%u\n", (unsigned)BTCONFIG_VERSION);
-    PUT("NAME=%s\n", c->bc_Name);
+    PUT_QUOTED("NAME", c->bc_Name);
     PUT("SCAN=%s\n", enum_name(en_scan, c->bc_ScanMode));
     PUT("VISIBLETIMEOUT=%u\n", (unsigned)c->bc_VisibleTimeout);
     PUT("AUTORECONNECT=%u\n", (unsigned)c->bc_AutoReconnect);
@@ -506,10 +591,11 @@ static ULONG build_text(char *out, ULONG size, const struct BTConfig *c)
     PUT("BAUD=%lu\n", (unsigned long)c->bc_Baud);
     PUT("LOGLEVEL=%s\n", enum_name(en_loglevel, c->bc_LogLevel));
     PUT("SNOOP=%u\n", (unsigned)c->bc_Snoop);
-    PUT("SNOOPFILE=%s\n", c->bc_SnoopFile);
+    PUT_QUOTED("SNOOPFILE", c->bc_SnoopFile);
     PUT("TASKPRI=%d\n", (int)c->bc_TaskPri);
     PUT("SERIALSERVICE=%u\n", (unsigned)c->bc_SerialService);
 #undef PUT
+#undef PUT_QUOTED
     return n;
 }
 
@@ -537,10 +623,16 @@ static void ensure_dir(const char *path)
         UnLock(lock);
 }
 
+/* ENVARC: gets the safe write: a .tmp file renamed over the old one. ENV: is
+   rewritten in place: on AmigaOS 3.2 RAM:ENV is a link to ENVARC:, and there a
+   Rename onto a name just deleted fails with ERROR_OBJECT_EXISTS (measured
+   with dos.library 47.30). */
 BTErr cfg_write_file(CONST_STRPTR path, const struct BTConfig *c)
 {
-    char text[1536];
+    char *text;                 /* not on the stack: cfg_set() runs on the client's */
     char tmp[140];
+    const char *target = (const char *)path;
+    BOOL in_place = strncmp((const char *)path, "ENV:", 4) == 0;
     ULONG n;
     BPTR fh;
     BOOL ok;
@@ -549,17 +641,27 @@ BTErr cfg_write_file(CONST_STRPTR path, const struct BTConfig *c)
         return BTERR_BADPARAM;
     ensure_dir((const char *)path);
     snprintf(tmp, sizeof(tmp), "%s.tmp", (const char *)path);
-    n = build_text(text, sizeof(text), c);
-    fh = Open(tmp, MODE_NEWFILE);
-    if (!fh)
+    if (!in_place)
+        target = tmp;
+    text = AllocVec(CFG_TEXT_SIZE, MEMF_ANY);
+    if (!text)
+        return BTERR_NOMEM;
+    n = build_text(text, CFG_TEXT_SIZE, c);
+    fh = Open((CONST_STRPTR)target, MODE_NEWFILE);
+    if (!fh) {
+        FreeVec(text);
         return BTERR_FILE;
+    }
     ok = Write(fh, text, (LONG)n) == (LONG)n;
+    FreeVec(text);
     if (!Close(fh))
         ok = FALSE;
     if (!ok) {
-        DeleteFile(tmp);
+        DeleteFile((CONST_STRPTR)target);
         return BTERR_FILE;
     }
+    if (in_place)
+        return BT_OK;
     DeleteFile((STRPTR)path);
     if (!Rename(tmp, (STRPTR)path)) {
         DeleteFile(tmp);

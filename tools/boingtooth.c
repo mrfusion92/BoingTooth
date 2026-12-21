@@ -220,7 +220,7 @@ static LONG cmd_stop(void)
     DoIO((struct IORequest *)io);
     err = io->iobt_Req.io_Error;
     btc_close(io);
-    if (err == -BTIOERR_INUSE) {
+    if (err == BTIOERR_INUSE) {
         BT_PutStr("BoingTooth: still in use by other programs; it stops when they close\n");
         return 5;
     }

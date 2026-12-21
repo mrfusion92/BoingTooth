@@ -242,13 +242,13 @@ LONG app_main(struct WBStartup *wb)
                 timer_start();
             }
         }
+        gui_handle_idcmp();             /* before bio_handle(): a list click refers to the list as shown */
         bio_handle();
         pd_handle_idcmp();
         dw_handle_idcmp();
         sw_handle_idcmp();
         ow_handle_idcmp();
         ow_port_handle();
-        gui_handle_idcmp();
     }
     rc = RETURN_OK;
 

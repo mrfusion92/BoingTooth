@@ -54,6 +54,8 @@ static BOOL   linger_set;
 static btstack_timer_source_t le_timer, linger_timer;
 
 static void finish(BTErr err);
+static void post_pair_event(UWORD type, UBYTE method, ULONG value, UBYTE reqflags, UBYTE ndigits);
+static void send_answer(UBYTE pp, BOOL accept, ULONG passkey, const char *pin, ULONG pin_len);
 static void profiles_done(const bd_addr_t a, ULONG mask, BTErr err);
 
 /* ---- helpers --------------------------------------------------------------- */
@@ -152,8 +154,26 @@ static void guard_timeout(btstack_timer_source_t *t)
     finish(BTERR_TIMEOUT);
 }
 
+/* A pending authorization has no session (active == 0), so a new session can
+   start while its reply timer runs: the memset below would corrupt BTstack's
+   timer list. Ends the question first, as the timeout path does. */
+static void sess_drop_pending(void)
+{
+    UBYTE pp = core_pairing.pending;
+
+    core_timer_stop(&core_pairing.reply_timer);
+    core_timer_stop(&core_pairing.guard_timer);
+    if (pp == PP_NONE)
+        return;
+    post_pair_event(BTEV_PAIR_CANCEL, core_pairing.method, 0, core_pairing.reqflags, 0);
+    core_pairing.pending = PP_NONE;
+    if (pp != PP_AUTHORIZE)
+        send_answer(pp, FALSE, 0, NULL, 0);
+}
+
 static void sess_begin(const bd_addr_t a, UBYTE bt, BOOL local, hci_con_handle_t handle, ULONG pflags, struct IOBTReq *io)
 {
+    sess_drop_pending();
     memset(&core_pairing, 0, sizeof(core_pairing));
     core_pairing.active = 1;
     core_pairing.transport = core_transport_of(bt);

@@ -148,7 +148,8 @@ void   gui_on_search_done(LONG found, BYTE err);
 void   gui_on_long_done(UWORD cmd, BYTE err);
 void   gui_message(const char *text);          /* the message line           */
 void   gui_refresh_status(void);                /* status line and checkboxes */
-void   gui_refresh_list(void);                  /* detach/attach the labels   */
+void   gui_refresh_list(void);                  /* attach the labels, reselect */
+void   gui_list_detach(void);                   /* before the list is modified */
 void   gui_block(BOOL on);                      /* modal state of a dialog    */
 
 /* ---- pairdlg.c: pairing dialogs ------------------------------------------ */

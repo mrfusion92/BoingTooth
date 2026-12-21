@@ -91,6 +91,7 @@ static const struct ChipEntry *chip_lookup(UWORD subversion)
 void port_chipset_local_version(const UBYTE *ev)
 {
     ULONG main_baud;
+    struct HWInfo hi;
     UWORD manufacturer;
 
     if (ev[5] != 0)
@@ -121,6 +122,10 @@ void port_chipset_local_version(const UBYTE *ev)
     } else if (UNKNOWN_CHIP_MAX_BAUD < main_baud) {
         main_baud = UNKNOWN_CHIP_MAX_BAUD;
     }
+    /* P1 may have lowered its limit after the preflight (failed CTS probe: flow control off) */
+    hw_get_info(&hi);
+    if (hi.max_baud != 0 && hi.max_baud < main_baud)
+        main_baud = hi.max_baud;
     if (port_user_max_baud != 0 && port_user_max_baud < main_baud)
         main_baud = port_user_max_baud;
     if (step_down_cap != 0 && step_down_cap < main_baud)
@@ -132,6 +137,15 @@ void port_chipset_local_version(const UBYTE *ev)
     if (main_baud != 0)
         hunt_baud = main_baud;
     BT_LOG(BTLOG_INFO, BTMOD_PORT, "main UART rate %lu (0 = stay at 115200)", (unsigned long)main_baud);
+}
+
+/* Called at each stack START (port_init): a cap or hunt rate left by an earlier
+   start of the same boot must not limit this one. The retries and recoveries
+   inside one start keep them. */
+void port_chipset_reset(void)
+{
+    step_down_cap = 0;
+    hunt_baud = 0;
 }
 
 void port_chipset_step_down(void)

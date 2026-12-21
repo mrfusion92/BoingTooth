@@ -273,6 +273,7 @@ BOOL hw_dma_setup(void)
     d->q_count = 0;
     d->tail = DMA_NONE;
     d->rx_cons = 0;
+    d->rx_known = 0;
     d->tx_chunk = 0;
     d->rx_error = 0;
     d->tx_error = 0;
@@ -379,6 +380,7 @@ void hw_dma_rx_start(void)
         return;
 
     d->rx_cons = 0;
+    d->rx_known = 0;
     d->q_head = 0;
     d->q_count = 0;
     d->tail = DMA_NONE;
@@ -401,13 +403,44 @@ void hw_dma_rx_stop(void)
     HW_WR(UART_DMACR, HW_RD(UART_DMACR) & ~UART_DMACR_RXDMAE);
     hw_dma_abort(d->rx_ch);
     d->q_count = 0;
+    d->rx_cons = 0;
+    d->rx_known = 0;
     d->tail = DMA_NONE;
+}
+
+/* Cache rules of the receive ring (the DMA writes RAM behind the CPU's back).
+
+   A word the DMA has written is final until the CPU re-arms its segment, so
+   once a post-invalidate read has seen a word written, any later read of it is
+   right, cached or not. What can be stale is a line that the CPU read (or the
+   core prefetched) while the DMA was still filling it: its words after the
+   write front still hold the sentinels of the arming. So d->rx_known marks
+   the front: words below it of the head segment were read after an
+   invalidate and found written; the words from it up are never trusted.
+   Whenever the consumer needs a word at or above the front, everything from
+   the line that holds the front to the end of the segment is invalidated
+   again (this includes a line that was partly written when last read) and the
+   front is searched anew from the first word. A request that is served
+   entirely below the front (the 1 byte / header / payload reads of the H4
+   layer) touches neither the caches nor any register.
+
+   The front belongs to the head segment only: it goes back to 0 when the
+   segment is given back to the chain (the CPU then rewrites the sentinels and
+   cleans them, so the old lines are stale again), at start, stop and setup.
+   The ring is walked in queue order, so a wrap is a new head segment with a
+   front of 0. Overrun (the chain running dry) is repaired and checked at the
+   end of every call that looked at the ring or recycled a segment; a call
+   served from below the front changes nothing the DMA depends on. */
+static BOOL hw_dma_word_written(ULONG w)
+{
+    return (w & ~UART_DR_ERRORS & ~UART_DR_DATA) == 0;
 }
 
 UWORD hw_dma_rx_collect(UBYTE *dst, UWORD max)
 {
     struct HWDma *d = &hw.dma;
     UWORD n = 0;
+    BOOL touched = d->q_count == 0;
 
     if (d->mem_raw == NULL || d->rx_ch == DMA_NONE)
         return 0;
@@ -417,17 +450,30 @@ UWORD hw_dma_rx_collect(UBYTE *dst, UWORD max)
         UBYTE s = d->q[d->q_head];
         UWORD pos = d->rx_cons;                 /* next word of this segment, 0 .. SEG_WORDS-1 */
         volatile ULONG *seg = d->rx_ring + (ULONG)s * HW_DMA_SEG_WORDS;
-        UWORD first = (UWORD)(pos & ~15);       /* first word of the cache line (64 bytes) */
+        BOOL looked = FALSE;
 
-        /* Whatever the DMA wrote since the last look is in RAM, not in the cache */
-        hw_dma_invalidate((const void *)(seg + first), (ULONG)(HW_DMA_SEG_WORDS - first) * 4UL);
+        if (pos >= d->rx_known)
+        {
+            UWORD first = (UWORD)(pos & ~15);   /* first word of the cache line (64 bytes) */
+            UWORD k = pos;
 
-        while (n < max && pos < HW_DMA_SEG_WORDS)
+            /* Whatever the DMA wrote since the last look is in RAM, not in the cache */
+            hw_dma_invalidate((const void *)(seg + first), (ULONG)(HW_DMA_SEG_WORDS - first) * 4UL);
+            looked = TRUE;
+            touched = TRUE;
+
+            while (k < HW_DMA_SEG_WORDS && hw_dma_word_written(LE32(seg[k])))
+                k++;
+            if (k == pos)
+                break;                          /* sentinel: nothing new */
+
+            d->rx_known = k;
+            hw.last_rx_us = hw_time_us();       /* bytes seen arriving: the poll timer stays fast */
+        }
+
+        while (n < max && pos < d->rx_known)
         {
             ULONG w = LE32(seg[pos]);
-
-            if (w & ~UART_DR_ERRORS & ~UART_DR_DATA)
-                break;                          /* sentinel: not written yet */
 
             if (w & UART_DR_ERRORS)
             {
@@ -449,15 +495,24 @@ UWORD hw_dma_rx_collect(UBYTE *dst, UWORD max)
 
         d->rx_cons = pos;
         if (pos < HW_DMA_SEG_WORDS)
-            break;                              /* data ran out, or the caller's buffer is full */
+        {
+            if (pos < d->rx_known || looked)
+                break;                          /* the caller's buffer is full, or the data ran out */
+            continue;                           /* the front was reached without a fresh look */
+        }
 
         /* Segment consumed: give it back to the chain, which follows the
            queue order (segment 15 is the spare that keeps the chain linear) */
         d->rx_cons = 0;
+        d->rx_known = 0;
         d->q_head = (UBYTE)((d->q_head + 1) & (HW_DMA_SEGS - 1));
         d->q_count--;
         hw_dma_seg_arm(s);
+        touched = TRUE;
     }
+
+    if (!touched)
+        return n;
 
     hw_dma_rx_restart();
 

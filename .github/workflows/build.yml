@@ -114,3 +114,16 @@ jobs:
           BoingTooth-*.lha
           BoingTooth-*.zip
         body: "Non-commercial use only (BTstack license). Includes the Cypress firmware files (Cypress EULA)."
+
+  # Unit tests of the pure parts (device file, settings file, HID report
+  # decoding, OBEX file names, resampler and gain, memcpy, serial ring), built
+  # with the runner's own gcc against the real source files. No Amiga toolchain.
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        submodules: 'recursive'
+
+    - name: Host tests
+      run: make -C tests/host

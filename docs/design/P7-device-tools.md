@@ -91,7 +91,7 @@ Key choices (details in the sections below):
 | `prefs/main.c` | Prefs entry: arguments, libraries, event loop, Save/Use/Cancel |
 | `prefs/layout.c` | Font-sensitive layout helpers |
 | `prefs/gui.c` | Main window: controller line, device list, buttons, menus |
-| `prefs/devlist.c` | Device list model (paired + found), list texts, sorting |
+| `prefs/devlist.c` | Device list model (paired + found), list texts, sorting. The listview labels are detached (`gui_list_detach()`) before any node changes and attached again by `gui_refresh_list()`; an event that changes nothing leaves the list alone. The selection and the first click of a double-click are kept by device address, the index is derived after every sort |
 | `prefs/btio.c` | Device communication: sync commands, async event/inquiry/long requests |
 | `prefs/pairdlg.c` | Pairing dialogs (numeric comparison, passkey display/entry, PIN, just works/authorise) |
 | `prefs/devwin.c` | Per-device settings window |
@@ -314,9 +314,9 @@ struct IOBTReq {
 #define BT_NO_HANDLE      0xFFFF
 
 /* ---------------------------------------------------------------------- */
-/* Errors (io_Error). Exec's IOERR_* (negative) are also used:              */
+/* Errors (io_Error, positive). Exec's IOERR_* (negative) are also used:    */
 /* IOERR_OPENFAIL, IOERR_ABORTED, IOERR_NOCMD, IOERR_BADLENGTH.             */
-/* iobt_BTError holds the detailed code: -io_Error for these, or            */
+/* iobt_BTError holds the detailed code: -BTIOERR_* for these, or           */
 /* BTERR_HCI_BASE - status for a Bluetooth (HCI/L2CAP/...) status code.     */
 /* ---------------------------------------------------------------------- */
 
@@ -1298,7 +1298,7 @@ cause — and the process exits (step 4).
 |---|---|
 | `BTErr ctrl_init(void)` | registers `ctrl_hci_handler`, starts the info timer |
 | `void ctrl_shutdown(void)` | stops the info timer (the state handler stays until `port_shutdown`) |
-| `static void ctrl_hci_handler(uint8_t type, uint16_t ch, uint8_t *pkt, uint16_t size)` | `BTSTACK_EVENT_STATE`: maps `HCI_STATE_OFF/INITIALIZING/WORKING/HALTING/SLEEPING/FALLING_ASLEEP` to `BTCTRL_*`, `dispatch_gate_run`, power waiters, `info_refresh`, `evq_post_state`; during shutdown phase 2 `HCI_STATE_OFF` → `port_stop()`. `HCI_EVENT_HARDWARE_ERROR`: counts `bi_HwErrors` (recovery belongs to P2/P3) |
+| `static void ctrl_hci_handler(uint8_t type, uint16_t ch, uint8_t *pkt, uint16_t size)` | `BTSTACK_EVENT_STATE`: maps `HCI_STATE_OFF/INITIALIZING/WORKING/HALTING/SLEEPING/FALLING_ASLEEP` to `BTCTRL_*`, `dispatch_gate_run` and power waiters (for `WORKING` they wait for `ctrl_core_working()`, called by core's handler once power is ON), `info_refresh`, `evq_post_state`; during shutdown phase 2 `HCI_STATE_OFF` → `port_stop()`. `HCI_EVENT_HARDWARE_ERROR`: counts `bi_HwErrors` (recovery belongs to P2/P3) |
 | `static void ctrl_info_timer(btstack_timer_source_t *t)` | `info_refresh()`, re-arm |
 | `void ctrl_config_changed(void)` | `log_set_level` (already done), nothing else |
 
@@ -1321,7 +1321,7 @@ When the stack is not running `db_Info` keeps the last values with `bi_RunState`
 ### 5.9 `cfg.c`, `cfg.h`
 
 Settings file `ENV:BoingTooth/BoingTooth.prefs` (copy in `ENVARC:`), plain text, one
-`KEY=VALUE` per line, `#` comments, keys case-insensitive, unknown keys ignored with a WARN:
+`KEY=VALUE` per line, `#` comments, keys case-insensitive, unknown keys ignored with a WARN. `NAME` and `SNOOPFILE` are written quoted (`NAME="Amiga #2"`; escapes `\\ \" \n \r \t \xHH`; control bytes are written as `\xHH`), so every character round-trips. A value that starts with `"` is read as quoted and anything after the closing quote is a comment; other values are cut at ` #` as before, so old and hand-edited files stay readable. Only `cfg.c` reads this file:
 
 ```
 # BoingTooth settings - written by SYS:Prefs/BoingTooth
@@ -1350,7 +1350,7 @@ TASKPRI=10
 | `void cfg_defaults(struct BTConfig *c)` | the values above |
 | `BTErr cfg_load(void)` | BT task: `ENV:` file, else `ENVARC:` file (then copied to `ENV:`), else defaults; result into the shared copy and the task copy |
 | `BTErr cfg_read_file(CONST_STRPTR path, struct BTConfig *c)` | starts from defaults; `Open`/`FGets` line by line (≤ 255 chars); bad values → default + WARN |
-| `BTErr cfg_write_file(CONST_STRPTR path, const struct BTConfig *c)` | creates the directory if needed (`CreateDir`), writes to `path.tmp`, `Rename` over the old file (no half-written settings) |
+| `BTErr cfg_write_file(CONST_STRPTR path, const struct BTConfig *c)` | creates the directory if needed (`CreateDir`), writes to `path.tmp`, `Rename` over the old file (no half-written settings); a path under `ENV:` is rewritten in place, because on AmigaOS 3.2 `RAM:ENV` is a link to `ENVARC:` and a `Rename` onto it fails (`ENVARC:` keeps the safe write) |
 | `BOOL cfg_validate(struct BTConfig *c)` | clamps every field, NUL-terminates strings, TRUE if anything changed |
 | `BTErr cfg_set(const struct BTConfig *in, ULONG flags)` | caller context (SETCONFIG) as in §5.7 |
 | `void cfg_copy(struct BTConfig *out)` | Forbid copy of the shared copy |
