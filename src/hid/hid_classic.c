@@ -530,7 +530,7 @@ static void hid_cl_packet(UBYTE type, UWORD channel, UBYTE *p, UWORD size)
         UWORD lat = hid_subevent_sniff_subrating_params_get_host_max_latency(p);
         UWORD tmo = hid_subevent_sniff_subrating_params_get_host_min_timeout(p);
 
-        /* We never ask for sniff mode ourselves; the device may. */
+        /* Sniff mode is asked for by the device, or by the core during audio. */
         if (lat != 0xFFFF && tmo != 0xFFFF && d->con_handle != HCI_CON_HANDLE_INVALID)
             (void)gap_sniff_subrating_configure(d->con_handle, lat, tmo, tmo);
         break;

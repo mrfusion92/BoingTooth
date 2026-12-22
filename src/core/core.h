@@ -61,7 +61,7 @@
 
 #define CORE_PROF_F_HOST_RECONNECT      0x0001  /* the core pages the device at power-on and after a link loss */
 #define CORE_PROF_F_CONNECT_ON_INCOMING 0x0002  /* connect it when the device pages us and did not open it itself */
-#define CORE_PROF_F_DEVICE_SNIFF        0x0004  /* the device manages sniff mode (HID): the core never sniffs the link */
+#define CORE_PROF_F_DEVICE_SNIFF        0x0004  /* the device manages sniff mode (HID): the core only asks for a short interval while another link carries audio */
 
 /* ---- flags passed to CoreProfile.connect (connf) ----------------------- */
 
@@ -169,8 +169,8 @@ void core_profile_state(const struct CoreProfile *profile, const bd_addr_t addr,
 
 /* Demand of a profile on the ACL link 'handle': CORE_LPM_ACTIVE keeps/gets the
    link out of sniff mode; CORE_LPM_IDLE lets the core sniff it again after 5 s
-   when no other profile demands activity (never for CORE_PROF_F_DEVICE_SNIFF
-   links). P6 calls it for A2DP streaming and SCO. */
+   when no other profile demands activity (CORE_PROF_F_DEVICE_SNIFF links get
+   a short sniff interval while another link is active). P6 calls it for A2DP streaming and SCO. */
 void core_link_power_mode(const struct CoreProfile *profile, hci_con_handle_t handle, UBYTE mode);
 
 /* TRUE if an incoming connection of this profile from the device may be

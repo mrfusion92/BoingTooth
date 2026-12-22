@@ -481,12 +481,22 @@ completes pending disconnect requests and triggers the reconnect rules below.
 **Role switch**: we ask to be master for incoming links (`hci_set_master_slave_policy`). If an
 incoming classic link still ends with us as slave and there are ≥ 2 links, 500 ms later
 `gap_request_role(addr, HCI_ROLE_MASTER)` once (`LINKF_ROLE_TRIED`); a refused switch is logged and
-kept (some headsets refuse; the link works, only the 7-link capacity may suffer).
+kept (some headsets refuse; the link works, only the 7-link capacity may suffer). A second classic
+link also starts this for an earlier incoming link on which we are still slave: two piconets share the
+radio worse than one. Role and mode changes are logged at Info.
 
 **Sniff policy** (`core_link_eval_sniff`):
 
-- Links with a profile flagged `CORE_PROF_F_DEVICE_SNIFF` connected (HID): never sniffed or
-  un-sniffed by the core; the device manages it (link policy allows it).
+- Links with a profile flagged `CORE_PROF_F_DEVICE_SNIFF` connected (HID): the device manages it
+  (link policy allows it), except **while another classic link carries audio** (A2DP streaming, HFP
+  SCO). An active link is then only polled in the slots that the audio leaves free, and after the
+  priority command of P6 §4.4 a mouse visibly lags. If such a link is still in active mode, the core
+  asks once for a short sniff interval, `gap_sniff_mode_enter(handle, 12, 18, 4, 1)` (7.5–11.25 ms):
+  its anchor points are reserved slots. When the audio ends the core leaves the mode again. A device
+  that is already in sniff mode, or refuses, is left alone. Game controllers (class of device known,
+  neither keyboard nor pointing device) are excluded: they report more often than the interval.
+  Tested on a Pi 3A+ with a classic mouse, headphones and Wi-Fi active: the pointer is smooth and the
+  audio has no gaps (judged by eye and ear).
 - Other classic links: if any connected profile demands `CORE_LPM_ACTIVE` (A2DP streaming, HFP SCO,
   RFCOMM data) and mode is sniff → `gap_sniff_mode_exit(handle)`; if all are idle for 5 s and we are
   master → `gap_sniff_mode_enter(handle, 0x0190, 0x0320, 4, 1)`.

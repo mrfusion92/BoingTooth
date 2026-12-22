@@ -105,6 +105,9 @@
 #define CORE_SNIFF_MIN_INTERVAL     0x0190
 #define CORE_SNIFF_ATTEMPT          4
 #define CORE_SNIFF_TIMEOUT          1
+/* Input links while another link carries audio: 7.5..11.25 ms */
+#define CORE_SNIFF_INPUT_MIN        12
+#define CORE_SNIFF_INPUT_MAX        18
 
 /* Back-off tables (ms) */
 #define CORE_LINKLOSS_TRIES         3       /* 2 s, 10 s, 30 s */
@@ -166,6 +169,7 @@ struct CoreRecord {
 #define CORE_LINKF_USER_OFF     0x10  /* user disconnected: no auto-reconnect until power-on / BTCMD_CONNECT */
 #define CORE_LINKF_WHITELIST    0x20  /* LE link created by the white-list auto-connection */
 #define CORE_LINKF_INCOMING_JOB 0x40  /* JOB_INCOMING scheduled */
+#define CORE_LINKF_INPUT_SNIFF  0x80  /* short sniff interval asked for, because of audio on another link */
 
 /* One per ACL (classic or LE). Not persisted. */
 struct CoreLink {

@@ -649,13 +649,16 @@ Debug for step 5.
     build against 2.2; then a 5 GHz network. Log at Info: `A2DP link priority high, status 0x00`
     after the start, `normal` after a pause [P6 §4.4]. Count the interruptions and keep the
     `device: ...` lines.
-10. Signal: connect a classic device and, if at hand, an LE one. Within a few seconds the preferences show
+11. Mouse during music, Wi-Fi off and on: the pointer is as smooth as without music, and the music has
+    no gaps. Log at Info after the start: `link 0x....: mode 2, interval N slots, status 0x00` (N 12
+    to 18) for the mouse; `mode 0` after a pause. Keep the `we are master/slave` lines [P3, sniff policy].
+12. Signal: connect a classic device and, if at hand, an LE one. Within a few seconds the preferences show
     one to three bars next to "Connected". Note `BoingTooth INFO` ("signal good (0 dB)") next to the Pi, at
     5 m and behind a wall; the bars follow within 5 s and disappear at disconnection. Repeat with music
     playing: no gaps [T3.22].
 
 **Record:** packet types of step 1, headphone models with and without absolute volume, times of step 5,
-signal values of step 10 (they decide whether the limits between the levels are right).
+signal values of step 12 (they decide whether the limits between the levels are right).
 
 **On failure:** `BoingTooth LOG` at Debug, snoop file, copy of `ENVARC:BoingTooth/btstack.tlv`
 (it contains the pairing keys: do not publish it).

@@ -61,6 +61,7 @@ static UBYTE inc_n;
 
 static void job_run(void);
 static void link_eval_sniff(struct CoreLink *l);
+static void links_eval_sniff(void);
 
 /* ---- small helpers ----------------------------------------------------------- */
 
@@ -831,6 +832,42 @@ static void link_disarm(struct CoreLink *l)
 
 /* ---- sniff ----------------------------------------------------------------------------- */
 
+/* Another classic link carries audio. */
+static BOOL audio_elsewhere(const struct CoreLink *l)
+{
+    UBYTE i;
+
+    for (i = 0; i < CORE_MAX_LINKS; i++)
+        if (&core_links[i] != l && core_links[i].in_use &&
+            core_links[i].transport == CORE_TRANSPORT_CLASSIC && core_links[i].prof_active)
+            return TRUE;
+    return FALSE;
+}
+
+/* A game controller reports more often than the short sniff interval allows. */
+static BOOL input_may_sniff(const struct CoreLink *l)
+{
+    const struct CoreRecord *r = core_rec_find(l->addr, l->addr_type);
+
+    return !r || r->cod == 0 || (r->cod & 0xC0) != 0;   /* unknown, keyboard or pointing device */
+}
+
+/* An active link is polled when the audio leaves a slot free; the anchor
+   points of sniff mode are reserved. Asked once per audio session. */
+static void link_eval_input(struct CoreLink *l)
+{
+    if (audio_elsewhere(l)) {
+        if (l->mode == 0 && !(l->lflags & CORE_LINKF_INPUT_SNIFF) && input_may_sniff(l)) {
+            l->lflags |= CORE_LINKF_INPUT_SNIFF;
+            gap_sniff_mode_enter(l->handle, CORE_SNIFF_INPUT_MIN, CORE_SNIFF_INPUT_MAX,
+                                 CORE_SNIFF_ATTEMPT, CORE_SNIFF_TIMEOUT);
+        }
+    } else if (l->lflags & CORE_LINKF_INPUT_SNIFF) {
+        l->lflags &= (UBYTE)~CORE_LINKF_INPUT_SNIFF;
+        gap_sniff_mode_exit(l->handle);
+    }
+}
+
 static void link_eval_sniff(struct CoreLink *l)
 {
     UBYTE i, idx = link_idx(l);
@@ -844,7 +881,8 @@ static void link_eval_sniff(struct CoreLink *l)
             (core_profiles[i]->flags & CORE_PROF_F_DEVICE_SNIFF)) {
             if (link_tk[idx] == TK_SNIFF)
                 link_disarm(l);
-            return;                                 /* the device manages it */
+            link_eval_input(l);
+            return;                                 /* otherwise the device manages it */
         }
     if (l->prof_active) {
         if (link_tk[idx] == TK_SNIFF)
@@ -857,6 +895,15 @@ static void link_eval_sniff(struct CoreLink *l)
         link_arm(l, TK_SNIFF, CORE_SNIFF_IDLE_MS);
 }
 
+static void links_eval_sniff(void)
+{
+    UBYTE i;
+
+    for (i = 0; i < CORE_MAX_LINKS; i++)
+        if (core_links[i].in_use)
+            link_eval_sniff(&core_links[i]);
+}
+
 void core_link_power_mode(const struct CoreProfile *p, hci_con_handle_t handle, UBYTE mode)
 {
     struct CoreLink *l = core_link_by_handle(handle);
@@ -867,7 +914,7 @@ void core_link_power_mode(const struct CoreProfile *p, hci_con_handle_t handle, 
         l->prof_active |= p->mask;
     else
         l->prof_active &= ~p->mask;
-    link_eval_sniff(l);
+    links_eval_sniff();
 }
 
 /* ---- profile reports ------------------------------------------------------------------------ */
@@ -951,7 +998,7 @@ void core_profile_state(const struct CoreProfile *p, const bd_addr_t addr, UBYTE
 
     if (l) {
         pend_check_profiles(l);
-        link_eval_sniff(l);
+        links_eval_sniff();
     }
 }
 
@@ -1042,6 +1089,27 @@ static void link_remove(struct CoreLink *l)
     link_disarm(l);
     pend_complete(idx, BT_OK);
     memset(l, 0, sizeof(*l));
+    links_eval_sniff();                             /* it may have carried audio */
+}
+
+/* Two piconets share the radio worse than one: with a second classic link, ask
+   for the master role on the incoming links that still have us as slave. */
+static void roles_for_new_link(void)
+{
+    UBYTE i, n = 0;
+
+    for (i = 0; i < CORE_MAX_LINKS; i++)
+        if (core_links[i].in_use && core_links[i].transport == CORE_TRANSPORT_CLASSIC)
+            n++;
+    if (n < 2)
+        return;
+    for (i = 0; i < CORE_MAX_LINKS; i++) {
+        struct CoreLink *l = &core_links[i];
+
+        if (l->in_use && l->transport == CORE_TRANSPORT_CLASSIC && l->state == CORE_LINK_UP && l->incoming &&
+            l->role == HCI_ROLE_SLAVE && !(l->lflags & CORE_LINKF_ROLE_TRIED) && link_tk[i] == TK_NONE)
+            link_arm(l, TK_ROLE, CORE_ROLE_SWITCH_MS);
+    }
 }
 
 static void names_for_new_link(struct CoreRecord *r, struct CoreLink *l)
@@ -1075,14 +1143,14 @@ static void on_classic_up(const uint8_t *pkt)
     }
     if (l->role == HCI_ROLE_INVALID)
         l->role = incoming ? HCI_ROLE_SLAVE : HCI_ROLE_MASTER;
+    CORE_LOG(BTLOG_INFO, "link 0x%04x up: we are %s", (unsigned)h, l->role == HCI_ROLE_SLAVE ? "slave" : "master");
     conn_event(BTEV_CONNECTED, l, 0, 0, 0);
     core_info_update();
 
     r = core_rec_find(a, BD_ADDR_TYPE_ACL);
     if (!r)
         return;
-    if (incoming && l->role == HCI_ROLE_SLAVE && core_link_count() >= 2)
-        link_arm(l, TK_ROLE, CORE_ROLE_SWITCH_MS);
+    roles_for_new_link();
     names_for_new_link(r, l);
     if (incoming && !(r->flags & CORE_RECF_PENDING) && core_rec_trusted(r) && core_state.auto_reconnect) {
         ULONG want = r->autoconnect & prof_flag_mask(CORE_PROF_F_CONNECT_ON_INCOMING) &
@@ -1229,19 +1297,37 @@ void core_conn_on_event(const uint8_t *pkt, uint16_t size)
         bd_addr_t a;
         struct CoreLink *l;
 
-        if (hci_event_role_change_get_status(pkt) != 0)
+        if (hci_event_role_change_get_status(pkt) != 0) {
+            CORE_LOG(BTLOG_INFO, "role switch failed, status 0x%02x",
+                     (unsigned)hci_event_role_change_get_status(pkt));
             break;
+        }
         hci_event_role_change_get_bd_addr(pkt, a);
         l = core_link_find(a, BD_ADDR_TYPE_ACL);
         if (l) {
             l->role = hci_event_role_change_get_role(pkt);
+            CORE_LOG(BTLOG_INFO, "link 0x%04x: we are now %s", (unsigned)l->handle,
+                     l->role == HCI_ROLE_SLAVE ? "slave" : "master");
             link_eval_sniff(l);
         }
         break;
     }
+    case HCI_EVENT_COMMAND_STATUS:
+        if (hci_event_command_status_get_status(pkt) != 0) {
+            UWORD op = hci_event_command_status_get_command_opcode(pkt);
+
+            if (op == HCI_OPCODE_HCI_SNIFF_MODE || op == HCI_OPCODE_HCI_EXIT_SNIFF_MODE ||
+                op == HCI_OPCODE_HCI_SWITCH_ROLE_COMMAND)
+                CORE_LOG(BTLOG_INFO, "link command 0x%04x refused, status 0x%02x", (unsigned)op,
+                         (unsigned)hci_event_command_status_get_status(pkt));
+        }
+        break;
     case HCI_EVENT_MODE_CHANGE: {
         struct CoreLink *l;
 
+        CORE_LOG(BTLOG_INFO, "link 0x%04x: mode %u, interval %u slots, status 0x%02x",
+                 (unsigned)hci_event_mode_change_get_handle(pkt), (unsigned)hci_event_mode_change_get_mode(pkt),
+                 (unsigned)hci_event_mode_change_get_interval(pkt), (unsigned)hci_event_mode_change_get_status(pkt));
         if (hci_event_mode_change_get_status(pkt) != 0)
             break;
         l = core_link_by_handle(hci_event_mode_change_get_handle(pkt));
