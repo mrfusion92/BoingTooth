@@ -36,13 +36,13 @@ With it you can use:
 
 ## Status
 
-The current release is **2.2** ([Releases](https://github.com/mrfusion92/BoingTooth/releases)).
+The current release is **2.3** ([Releases](https://github.com/mrfusion92/BoingTooth/releases)).
 
 The table lists only results that were actually measured.
 
 | Raspberry Pi | Result |
 |---|---|
-| 3A+ | Works (PiStorm in an Amiga 500 and an Amiga 2000). Tested: Bluetooth mouse, audio through AHI, file exchange, reconnecting a paired device, `STOP` and `START` again in the same boot (2.2). Not tested yet: keyboards, gamepads, the serial port. |
+| 3A+ | Works (PiStorm in an Amiga 500 and an Amiga 2000). Tested: Bluetooth mouse, audio through AHI, file exchange, reconnecting a paired device, `STOP` and `START` again in the same boot (2.2), mouse and music together with Wi-Fi active (2.3). Not tested yet: keyboards, gamepads, the serial port. |
 | 4B, CM4 | Bluetooth starts and the chip works (AmigaOS 3.9, Emu68 1.1.0-beta.2; measured on a build of the fix that is in 2.1). Pairing a device is not tested yet. Needs 2.1 or newer: 2.0 stops with `no PL011 ... (part 0x000)`. `START` after `STOP` in the same boot failed up to 2.1.1 ([#3](https://github.com/mrfusion92/BoingTooth/issues/3)); 2.2 contains a fix that is not tested yet on these models. |
 | 3B, 3B+, Zero 2 W | Not tested. |
 
@@ -215,7 +215,7 @@ comments is in [install/btserial.config](install/btserial.config).
   work from the first key.
 - **Headset microphone**: telephone quality. While it is in use, playback quality drops too.
 - **Wi-Fi**: Wi-Fi and Bluetooth share the same chip. With a Wi-Fi driver active, audio may
-  stutter. A 5 GHz network, on the models that have it, leaves the 2.4 GHz band to Bluetooth.
+  stutter; since 2.3 it played without gaps in a test on a Pi 3A+. A 5 GHz network, on the models that have it, leaves the 2.4 GHz band to Bluetooth.
 - **Raspberry Pi 3A+ and WiFiPi.device**: on the 3A+, Wi-Fi and Bluetooth share one power line.
   WiFiPi.device switches that line off and on when it starts, and that stops Bluetooth. The
   package includes a WiFiPi.device without that step (`patches/wifipi/`, based on upstream

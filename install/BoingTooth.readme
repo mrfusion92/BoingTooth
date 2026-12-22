@@ -2,7 +2,7 @@ Short:        Bluetooth for Amiga with PiStorm + Emu68
 Author:       BoingTooth contributors
 Uploader:     see README.md
 Type:         comm/misc
-Version:      2.2
+Version:      2.3
 Architecture: m68k-amigaos >= 3.1
 Requires:     Emu68, PiStorm, Raspberry Pi with Bluetooth, AHI 4 (audio only)
 Replaces:     none
@@ -96,7 +96,8 @@ Limits
  - Audio only through AHI; Paula audio cannot be captured.
  - A2DP latency is 150-250 ms. The headset microphone is telephone quality.
  - Bluetooth works once S:User-Startup has run.
- - With the Wi-Fi driver active audio may stutter.
+ - With the Wi-Fi driver active audio may stutter (since 2.3 it played without
+   gaps in a test on a Pi 3A+).
  - Raspberry Pi 3A+: Wi-Fi and Bluetooth share one power line. A Wi-Fi driver
    that switches it off and on when it starts (WiFiPi.device does) stops
    Bluetooth. The installer offers a WiFiPi.device that leaves the line alone
@@ -115,7 +116,8 @@ serial ports are not tested yet. On a Pi 4B and a CM4 (AmigaOS 3.9) Bluetooth
 starts and the chip works since 2.1; pairing is not tested yet there. Other Pi
 models are untested. 2.2 fixes START after STOP in the same boot (tested on the
 3A+, not yet on the Pi 4B and CM4) and a crash at STOP when a paired headset
-connects or fails to connect at that moment.
+connects or fails to connect at that moment. 2.3 keeps audio and a Bluetooth
+mouse smooth with Wi-Fi active (tested on the 3A+).
 
 Known problems: up to 2.1, BoingTooth START does not return if the start fails
 at once, and the process may stay in memory until a reset; 2.1.1 and later
