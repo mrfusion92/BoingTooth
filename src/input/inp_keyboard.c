@@ -9,7 +9,9 @@
  * Every BT keyboard keeps a bitmap of the usages that are down. A report is
  * delivered as begin / usage... / end; end() compares the new set with the
  * old one and emits the key-ups first, then the modifier key-downs, then the
- * other key-downs, so the qualifiers of every event are right.
+ * other key-downs, so the qualifiers of every event are right. A report with
+ * ErrorRollOver says nothing about the ordinary keys, which stay as they are;
+ * its modifier keys are real (HID 1.11, appendix C) and are applied.
  */
 
 #include <exec/types.h>
@@ -443,9 +445,13 @@ void inp_kbd_end(BYTE slot)
     k = &inp_kbd[slot];
 
     if (k->rollover) {
-        /* ErrorRollOver: the whole report is phantom state. */
+        /* ErrorRollOver: the ordinary keys keep their state, the modifiers
+           (last byte of the bitmap, 0xE0..0xE7 of 0x00..0xFF) are the new ones. */
+        UBYTE mods = k->nw[KBD_USAGE_LCTRL >> 3];
+
         k->rollover = 0;
-        return;
+        memcpy(k->nw, k->down, sizeof k->nw);
+        k->nw[KBD_USAGE_LCTRL >> 3] = mods;
     }
 
     /* 1. key-ups */

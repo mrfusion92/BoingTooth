@@ -1,0 +1,49 @@
+Subject: [PATCH] hid_host: allow a disconnect while the SDP query is running
+
+For an incoming connection hid_host opens both channels and then queries
+the SDP record of the device. hid_host_disconnect() during that query,
+called by the application or by hid_host itself on a virtual cable unplug,
+changes the state of the connection, and the next SDP event fails
+btstack_assert(state == HID_HOST_W4_SDP_QUERY_RESULT). A control message
+of the device that is not expected during the query (or while the channels
+are closing) does the same: it sets the state to CONNECTION_ESTABLISHED.
+The result of a query for a connection that is closing is now ignored, and
+unexpected control messages leave a query or a disconnect alone.
+
+Base: BTstack 80847419689c627717684551d3dde0e8c47299cf
+---
+--- a/src/classic/hid_host.c
++++ b/src/classic/hid_host.c
+@@ -538,7 +538,12 @@
+         return;
+     }
+ 
+-    btstack_assert(connection->state == HID_HOST_W4_SDP_QUERY_RESULT);
++    // BoingTooth: hid_host_disconnect (user, or virtual cable unplug from the device) may have been
++    // called while the query was running. The channels are closing: the result is not needed anymore.
++    if (connection->state != HID_HOST_W4_SDP_QUERY_RESULT) {
++        log_info("SDP query, connection with 0x%02x cid is closing, result ignored", connection->hid_cid);
++        return;
++    }
+ 
+     uint16_t  attribute_id;
+     uint16_t  attribute_length;
+@@ -848,7 +853,17 @@
+ 
+         default:
+             log_info("ignore invalid HID Control message");
+-            connection->state =  HID_HOST_CONNECTION_ESTABLISHED;
++            // BoingTooth: an SDP query or a disconnect that is running must go on
++            switch (connection->state){
++                case HID_HOST_W2_SEND_SDP_QUERY:
++                case HID_HOST_W4_SDP_QUERY_RESULT:
++                case HID_HOST_W4_INTERRUPT_CONNECTION_DISCONNECTED:
++                case HID_HOST_W4_CONTROL_CONNECTION_DISCONNECTED:
++                    break;
++                default:
++                    connection->state =  HID_HOST_CONNECTION_ESTABLISHED;
++                    break;
++            }
+             break;
+     }
+     

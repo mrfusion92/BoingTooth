@@ -6,6 +6,11 @@
  * AVRCP next to A2DP: the target role receives the sink's keys (play, pause,
  * next, volume keys of headphones) and reports them as BTEV_AVRCP_KEY; the
  * controller role drives and follows the sink's absolute volume.
+ *
+ * The volume belongs to the sink: it is read when the connection comes up and
+ * followed from then on. Only a value that a user or a program has set in this
+ * connection is sent. A sink without absolute volume has no volume here: see
+ * aud_cmd_volume().
  */
 
 #include "audio/aud_internal.h"
@@ -40,11 +45,50 @@ static avrcp_track_t aud_track = {
 /* Helpers                                                                  */
 /* ---------------------------------------------------------------------- */
 
+static void aud_avrcp_volume_timeout(btstack_timer_source_t *ts)
+{
+    UNUSED(ts);
+    aud_avrcp_volume_send();
+}
+
+void aud_avrcp_volume_send(void)
+{
+    uint8_t status;
+
+    btstack_run_loop_remove_timer(&aud_a2dp.volume_timer);
+    if (aud_a2dp.volume_want == AUD_VOLUME_NONE || !aud_a2dp.abs_volume_supported ||
+        aud_a2dp.avrcp_cid == 0)
+        return;                          /* a wanted volume waits for the sink's first report */
+    status = avrcp_controller_set_absolute_volume(aud_a2dp.avrcp_cid, aud_a2dp.volume_want);
+    if (status == ERROR_CODE_COMMAND_DISALLOWED) {
+        /* another command is running; a newer value just replaces this one */
+        btstack_run_loop_set_timer_handler(&aud_a2dp.volume_timer, aud_avrcp_volume_timeout);
+        btstack_run_loop_set_timer(&aud_a2dp.volume_timer, AUD_VOLUME_RETRY_MS);
+        btstack_run_loop_add_timer(&aud_a2dp.volume_timer);
+        return;
+    }
+    aud_a2dp.volume_want = AUD_VOLUME_NONE;
+}
+
+void aud_avrcp_volume_reset(void)
+{
+    btstack_run_loop_remove_timer(&aud_a2dp.volume_timer);
+    aud_a2dp.abs_volume_supported = 0;
+    aud_a2dp.volume = AUD_VOLUME_FULL;
+    aud_a2dp.volume_sink = AUD_VOLUME_FULL;
+    aud_a2dp.volume_want = AUD_VOLUME_NONE;
+}
+
 static void aud_avrcp_volume_from_sink(UBYTE v)
 {
-    if (v > 127)
-        v &= 0x7F;
-    if (aud_a2dp.volume == v)
+    BOOL first = !aud_a2dp.abs_volume_supported;
+
+    v &= 0x7F;
+    aud_a2dp.abs_volume_supported = 1;
+    aud_a2dp.volume_sink = v;
+    if (first && aud_a2dp.volume_want != AUD_VOLUME_NONE)
+        aud_avrcp_volume_send();         /* set by a program before the sink could take it */
+    if (!first && aud_a2dp.volume == v)
         return;
     aud_a2dp.volume = v;
     aud_post_volume(AUD_SLOT_A2DP, 0, v, 127);
@@ -102,7 +146,7 @@ void aud_avrcp_packet_handler(uint8_t type, uint16_t channel, uint8_t *p, uint16
     case AVRCP_SUBEVENT_CONNECTION_RELEASED:
         if (aud_a2dp.avrcp_cid == avrcp_subevent_connection_released_get_avrcp_cid(p)) {
             aud_a2dp.avrcp_cid = 0;
-            aud_a2dp.abs_volume_supported = 0;
+            aud_avrcp_volume_reset();
         }
         break;
 
@@ -152,24 +196,25 @@ void aud_avrcp_controller_handler(uint8_t type, uint16_t channel, uint8_t *p, ui
 
     switch (p[2]) {
     case AVRCP_SUBEVENT_NOTIFICATION_STATE:
-        if (avrcp_subevent_notification_state_get_event_id(p) == AVRCP_NOTIFICATION_EVENT_VOLUME_CHANGED) {
-            if (avrcp_subevent_notification_state_get_enabled(p)) {
-                aud_a2dp.abs_volume_supported = 1;
-                /* give the sink the volume the Amiga side currently has */
-                avrcp_controller_set_absolute_volume(aud_a2dp.avrcp_cid, aud_a2dp.volume);
-            } else {
-                aud_a2dp.abs_volume_supported = 0;
-            }
+        /* Enabled: the sink's volume follows at once as NOTIFICATION_VOLUME_CHANGED */
+        if (avrcp_subevent_notification_state_get_event_id(p) == AVRCP_NOTIFICATION_EVENT_VOLUME_CHANGED &&
+            !avrcp_subevent_notification_state_get_enabled(p)) {
+            aud_avrcp_volume_reset();
+            AUD_LOG(BTLOG_INFO, "the sink has no absolute volume");
         }
         break;
 
     case AVRCP_SUBEVENT_NOTIFICATION_VOLUME_CHANGED:
-        aud_a2dp.abs_volume_supported = 1;
         aud_avrcp_volume_from_sink(avrcp_subevent_notification_volume_changed_get_absolute_volume(p));
         break;
 
     case AVRCP_SUBEVENT_SET_ABSOLUTE_VOLUME_RESPONSE:
-        aud_avrcp_volume_from_sink(avrcp_subevent_set_absolute_volume_response_get_absolute_volume(p));
+        if (!aud_a2dp.abs_volume_supported)
+            break;
+        /* A refusal carries an error code in place of the volume */
+        aud_avrcp_volume_from_sink(
+            avrcp_subevent_set_absolute_volume_response_get_command_type(p) == AVRCP_CTYPE_RESPONSE_ACCEPTED ?
+            avrcp_subevent_set_absolute_volume_response_get_absolute_volume(p) : aud_a2dp.volume_sink);
         break;
 
     default:
@@ -204,5 +249,5 @@ void aud_avrcp_shutdown(void)
         avrcp_disconnect(aud_a2dp.avrcp_cid);
         aud_a2dp.avrcp_cid = 0;
     }
-    aud_a2dp.abs_volume_supported = 0;
+    aud_avrcp_volume_reset();
 }

@@ -132,6 +132,8 @@ static void hid_out_timer(btstack_timer_source_t *t)
     }
     if (!d->out_dirty)
         return;                          /* only the pacing delay ran out */
+    if (d->sdp_wait)
+        return;                          /* hid_host refuses output now; hid_classic.c asks again */
 
     if (d->op == HOP_CTRL) {
         hid_out_arm(d, HID_OUT_PACE_MS);

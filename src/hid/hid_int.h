@@ -19,8 +19,8 @@
 
 /*
  * Private to src/hid/: types and prototypes shared by hid_main.c,
- * hid_classic.c, hid_le.c, hid_desc.c, hid_report.c, hid_quirks.c and
- * hid_out.c. The public interface of the package is hid.h.
+ * hid_classic.c, hid_le.c, hid_desc.c, hid_report.c, hid_quirks.c,
+ * hid_cache.c and hid_out.c. The public interface of the package is hid.h.
  */
 
 #define HID_MAX_DEVS        7
@@ -29,6 +29,10 @@
 #define HID_OUT_MAX         80           /* largest output report (DS4: 77 + ID) */
 #define HID_CLASSIC_DESC_STORAGE  (7 * 1024)
 #define HID_LE_DESC_STORAGE       (4 * 1024)
+
+#define HIDC_DESC_MAX       1024         /* longer descriptors are not kept    */
+#define HIDC_REC_MAX        (14 + HIDC_DESC_MAX + 4)   /* < TLV_MAX_VALUE of P2 */
+#define HIDC_VERSION        1
 
 #define HID_OP_WATCHDOG_MS  1000         /* control-channel request watchdog   */
 #define HID_OUT_PACE_MS     20           /* minimum gap between two outputs    */
@@ -126,6 +130,10 @@ struct HidDev {
     UWORD  cid;                          /* hid_cid or hids_cid              */
     UWORD  vid, pid, version;            /* 0 if unknown                     */
     UBYTE  id_known;                     /* VID/PID known (cached or queried) */
+    UBYTE  no_id;                        /* the device answered: it has no usable VID/PID */
+    UBYTE  desc_own;                     /* classic: reports are decoded with the stored descriptor */
+    UBYTE  sdp_wait;                     /* classic: in use while hid_host still runs its SDP query */
+    UWORD  known_len;                    /* classic: length of the stored descriptor, 0 none */
     UBYTE  quirk;                        /* enum HidQuirk                    */
     UBYTE  layout;                       /* enum PadLayout                   */
     UBYTE  n_services;                   /* LE: HID services, classic: 1     */
@@ -200,7 +208,8 @@ void  hid_dev_load_config(struct HidDev *d);
 void  hid_dev_free(struct HidDev *d, BTErr reason);
 
 /* Opens the inp_ / pad_ slots for d->kinds, state HDS_READY, reports UP to
-   P3, stores the identity (settings 'HVID' / 'HVER'), starts the LED output. */
+   P3, stores the identity (settings 'HVID' / 'HVER') and the descriptor
+   (hid_cache.c), starts the LED output. */
 void  hid_dev_ready(struct HidDev *d);
 
 /* Logs and posts BTEV_ERROR with dev_post_error(BTMOD_HID, ...). */
@@ -209,7 +218,32 @@ void  hid_error(const struct HidDev *d, BTErr err, const char *text);
 /* BTEV_BATTERY (BTBATT_HID) and core_device_set_battery() when it changed. */
 void  hid_battery(struct HidDev *d, UBYTE percent);
 
+/* ---- hid_cache.c -------------------------------------------------------- */
+
+#define HIDC_F_NO_ID   0x01              /* the device has no usable Device ID */
+
+struct HidCacheRec {
+    bd_addr_t    addr;
+    UBYTE        addr_type;
+    UBYTE        flags;                  /* HIDC_F_*                         */
+    UWORD        desc_len;               /* 0 = no descriptor kept           */
+    const UBYTE *desc;                   /* after load/decode: inside the buffer read */
+};
+
+/* The stored form. encode returns the length, 0 if it does not fit. decode
+   returns FALSE for a damaged record, a wrong length or another version. */
+UWORD hid_cache_encode(UBYTE *buf, UWORD size, const struct HidCacheRec *r);
+BOOL  hid_cache_decode(const UBYTE *buf, ULONG len, struct HidCacheRec *r);
+
+/* Record of a device; r->desc is valid until the next hid_cache_*() call. */
+BOOL  hid_cache_load(const bd_addr_t addr, UBYTE addr_type, struct HidCacheRec *r);
+void  hid_cache_store(const struct HidCacheRec *rec);   /* writes only what changed */
+void  hid_cache_forget(const bd_addr_t addr);
+
 /* ---- hid_classic.c ------------------------------------------------------ */
+
+/* Copy of the stored descriptor, one per entry of hid_devs[] (known_len). */
+extern UBYTE hid_cl_known[HID_MAX_DEVS][HIDC_DESC_MAX];
 
 void  hid_cl_init(void);
 void  hid_cl_deinit(void);
@@ -242,6 +276,7 @@ void  hid_report_release_all(struct HidDev *d);
 void  hid_quirk_identify(struct HidDev *d);
 void  hid_quirk_setup(struct HidDev *d);
 BOOL  hid_quirk_input(struct HidDev *d, const UBYTE *rep, UWORD len);   /* TRUE = consumed */
+void  hid_quirk_late_setup(struct HidDev *d);   /* the part of the setup that needs the control channel */
 void  hid_quirk_get_report_done(struct HidDev *d, UBYTE status);
 UWORD hid_quirk_build_output(struct HidDev *d, UBYTE *buf, UWORD *report_id);
 ULONG hid_quirk_map_button(const struct HidDev *d, UWORD button);   /* -> BTPAD_B_*, 0 none */

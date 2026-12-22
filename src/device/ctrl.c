@@ -308,7 +308,7 @@ static LONG cmd_power(struct IOBTReq *io)
     BTErr err;
 
     if (io->iobt_Req.io_Length == BT_POWER_RESET) {
-        /* debug command C:BoingTooth RESET [NOPARK] (P2 R7.8) */
+        /* debug command C:BoingTooth RESET [NOPARK] (P2 6.5) */
         if (db->db_CtrlState != BTCTRL_WORKING)
             return BTERR_NOTREADY;
         if (io->iobt_Arg1 & BT_POWERF_NOPARK)

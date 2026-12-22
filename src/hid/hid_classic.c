@@ -7,6 +7,11 @@
  * rest of the package. Connection set-up, descriptor analysis with boot-
  * protocol fallback, Device ID (SDP) query, report delivery, disconnect.
  *
+ * A paired device that connects to us sends its first reports while hid_host
+ * still reads its SDP record. If its descriptor was stored by an earlier
+ * connection (hid_cache.c) the device is ready as soon as the channels are
+ * open; hid_cl_confirm() compares when the record has been read.
+ *
  * One op_timer per device watches whichever step is running; every start of
  * the timer sets the handler first (hid_cl_arm), because hid_quirks.c uses the
  * same timer for its own step.
@@ -36,6 +41,7 @@
 #define HID_HEADER_DATA_INPUT 0xA1       /* HIDP DATA | INPUT                    */
 
 static UBYTE hid_cl_desc[HID_CLASSIC_DESC_STORAGE];
+UBYTE hid_cl_known[HID_MAX_DEVS][HIDC_DESC_MAX];
 
 /* ---- Device ID query (single flight, FIFO) ------------------------------- */
 
@@ -96,7 +102,7 @@ static void hid_cl_identify(struct HidDev *d)
 {
     UBYTE i;
 
-    if (d->id_known) {
+    if (d->id_known || d->no_id) {
         hid_cl_identified(d);
         return;
     }
@@ -118,7 +124,8 @@ static UWORD hid_did_value(UBYTE slot)
     return (UWORD)big_endian_read_16(&hid_did_buf[slot][1], 0);
 }
 
-static void hid_did_done(void)
+/* answered: the query ran to its end, so what is missing is not there. */
+static void hid_did_done(BOOL answered)
 {
     struct HidDev *d = NULL;
 
@@ -138,6 +145,8 @@ static void hid_did_done(void)
             d->pid = hid_did_value(1);
             d->version = (hid_did_got & 4) ? hid_did_value(2) : 0;
             d->id_known = 1;
+        } else if (answered) {
+            d->no_id = 1;
         }
         hid_cl_identified(d);
     }
@@ -172,7 +181,7 @@ static void hid_cl_did_result(UBYTE type, UWORD channel, UBYTE *p, UWORD size)
         }
         break;
     case SDP_EVENT_QUERY_COMPLETE:
-        hid_did_done();
+        hid_did_done(sdp_event_query_complete_get_status(p) == ERROR_CODE_SUCCESS);
         break;
     default:
         break;
@@ -190,7 +199,7 @@ static void hid_cl_did_start(void *ctx)
         return;
     d = &hid_devs[hid_did_idx];
     if (d->state != HDS_IDENTIFY || bd_addr_cmp(d->addr, hid_did_addr) != 0) {
-        hid_did_done();                  /* gone while we waited */
+        hid_did_done(FALSE);             /* gone while we waited */
         return;
     }
     memset(hid_did_buf, 0, sizeof hid_did_buf);
@@ -199,7 +208,7 @@ static void hid_cl_did_start(void *ctx)
                                  BLUETOOTH_SERVICE_CLASS_PNP_INFORMATION);
     if (st != ERROR_CODE_SUCCESS) {
         BT_LOG(BTLOG_DEBUG, BTMOD_HID, "Device ID query refused: 0x%02x", (unsigned)st);
-        hid_did_done();
+        hid_did_done(FALSE);
     }
 }
 
@@ -268,6 +277,57 @@ static void hid_cl_descriptor(struct HidDev *d, UBYTE status)
         }
     }
     hid_cl_boot_fallback(d);
+}
+
+/* ---- stored descriptor ---------------------------------------------------- */
+
+/* Channels open, SDP query about to run: use the stored descriptor if there is
+   one and the identity question is settled. FALSE: wait for the query. */
+static BOOL hid_cl_start_known(struct HidDev *d)
+{
+    if (!d->incoming || d->known_len == 0 || !(d->id_known || d->no_id) ||
+        hid_desc_analyse(hid_cl_known[d->index], d->known_len, &d->caps[0]) != BT_OK)
+        return FALSE;
+    d->protocol = HID_PROTOCOL_MODE_REPORT;
+    d->kinds = d->caps[0].kinds;
+    d->desc_own = 1;
+    d->sdp_wait = 1;
+    hid_cl_identified(d);
+    return TRUE;
+}
+
+/* The query has ended for a device that runs on its stored descriptor. */
+static void hid_cl_confirm(struct HidDev *d, UBYTE status)
+{
+    const UBYTE *desc = hid_descriptor_storage_get_descriptor_data(d->cid);
+    UWORD len = hid_descriptor_storage_get_descriptor_len(d->cid);
+    struct HidCaps caps;
+
+    d->sdp_wait = 0;
+    if (status != ERROR_CODE_SUCCESS || desc == NULL || len == 0) {
+        BT_LOG(BTLOG_DEBUG, BTMOD_HID, "%s: no descriptor this time, keeping the stored one",
+               bd_addr_to_str(d->addr));
+    } else if (len == d->known_len && memcmp(desc, hid_cl_known[d->index], len) == 0) {
+        d->desc_own = 0;                 /* the same: go on with BTstack's copy */
+    } else if (hid_desc_analyse(desc, len, &caps) == BT_OK) {
+        /* Another descriptor (new firmware, another device mode): start over
+           with it, and ask for the identity again. hid_dev_ready() stores it. */
+        BT_LOG(BTLOG_INFO, BTMOD_HID, "%s: the report descriptor has changed", bd_addr_to_str(d->addr));
+        hid_report_release_all(d);
+        d->desc_own = 0;
+        d->known_len = 0;
+        d->caps[0] = caps;
+        d->kinds = caps.kinds;
+        d->vid = d->pid = d->version = 0;
+        d->id_known = 0;
+        d->no_id = 0;
+        if (core_device_get_setting(d->addr, d->addr_type, HID_SET_HVID, 0) != 0)
+            (void)core_device_set_setting(d->addr, d->addr_type, HID_SET_HVID, 0);
+        hid_cl_identify(d);
+        return;
+    }
+    hid_quirk_late_setup(d);
+    hid_out_request(d, 0);               /* what was held back meanwhile */
 }
 
 /* ---- timer ---------------------------------------------------------------- */
@@ -379,12 +439,20 @@ static void hid_cl_opened(const UBYTE *p)
         hid_dev_free(d, hid_cl_status(status));
         return;
     }
+    if (d->state == HDS_CLOSING) {
+        /* Disconnected or forgotten while it was connecting: BTstack had no
+           channel to close then. The timer repeats this if need be. */
+        hid_host_disconnect(cid);
+        return;
+    }
     d->con_handle = hid_subevent_connection_opened_get_con_handle(p);
     d->incoming = hid_subevent_connection_opened_get_incoming(p);
     if (d->incoming &&
         core_device_get_setting(d->addr, d->addr_type, HID_SET_HINC, 0) == 0)
         (void)core_device_set_setting(d->addr, d->addr_type, HID_SET_HINC, 1);
 
+    if (hid_cl_start_known(d))
+        return;
     d->state = HDS_W4_DESCRIPTOR;
     hid_cl_arm(d, HID_CL_DESC_MS);
 }
@@ -448,6 +516,8 @@ static void hid_cl_packet(UBYTE type, UWORD channel, UBYTE *p, UWORD size)
     case HID_SUBEVENT_DESCRIPTOR_AVAILABLE:
         if (d->state == HDS_W4_DESCRIPTOR)
             hid_cl_descriptor(d, hid_subevent_descriptor_available_get_status(p));
+        else if (d->state == HDS_READY && d->sdp_wait)
+            hid_cl_confirm(d, hid_subevent_descriptor_available_get_status(p));
         break;
     case HID_SUBEVENT_SET_PROTOCOL_RESPONSE:
         hid_cl_set_protocol(d, hid_subevent_set_protocol_response_get_handshake_status(p));

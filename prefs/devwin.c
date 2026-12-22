@@ -20,7 +20,7 @@ extern struct Window *gui_window;
 
 enum {
     D_ADDR = 1, D_NAME, D_ALIAS, D_AUTO, D_TRUSTED, D_INPUT, D_SLOT, D_LAYOUT,
-    D_SWAP, D_WHEEL, D_SPEED, D_REBOOT, D_AUDIO, D_OK, D_CANCEL, D_COUNT
+    D_SWAP, D_WHEEL, D_SPEED, D_VOLUME, D_REBOOT, D_AUDIO, D_OK, D_CANCEL, D_COUNT
 };
 
 static struct Window *win;
@@ -33,6 +33,8 @@ static char   addrline[96];
 static char   nameline[BT_NAME_LEN];
 static LONG   slot_idx, layout_idx;
 static LONG   speed_level;
+static UBYTE  volume;                   /* 0..BTVOL_MAX, the sink's */
+static BOOL   volume_drag;              /* the knob is being moved */
 
 static const char *const slot_labels[] = { "Automatic", "Slot 1", "Slot 2", "Slot 3", "Slot 4", "Never", NULL };
 static const char *const layout_labels[] = { "Automatic", "Android", "Sequential", "DualShock", NULL };
@@ -41,6 +43,12 @@ static LONG speed_disp(REGARG(struct Gadget *g, "a0"), REGARG(WORD level, "d0"))
 {
     UNUSED(g);
     return (LONG)level * 25;
+}
+
+static LONG volume_disp(REGARG(struct Gadget *g, "a0"), REGARG(WORD level, "d0"))
+{
+    UNUSED(g);
+    return ((LONG)level * 100 + BTVOL_MAX / 2) / BTVOL_MAX;
 }
 
 static LONG slot_to_index(BYTE s)
@@ -120,7 +128,7 @@ BOOL dw_open(const struct DLEntry *e)
     UWORD x0 = lay.lay_BorderL + gx, y = lay.lay_BarH + gy;
     UWORD rowh = (UWORD)(fh + 6);
     UWORD lblw, lw, w, bw, ctlx, ctlw;
-    BOOL kb, mouse, pad, audio, input;
+    BOOL kb, mouse, pad, audio, input, has_volume;
     struct Gadget *g;
     char addrbuf[BTC_ADDRSTR_LEN], prof[64];
     static const char *const lbl[] = { "Address", "Name", "Alias", "Gamepad port", "Gamepad layout",
@@ -138,6 +146,11 @@ BOOL dw_open(const struct DLEntry *e)
     audio = e->de_Kind == BTKIND_HEADPHONES || e->de_Kind == BTKIND_HEADSET ||
             e->de_Kind == BTKIND_SPEAKER;
     input = kb || mouse || pad;
+    audio = audio || (!input && (e->de_Profiles & BTPROF_A2DP));
+    memset(gad, 0, sizeof(gad));
+    volume = 0;
+    volume_drag = FALSE;
+    has_volume = audio && bio_volume(addr, BTVOL_GET, &volume) == 0;
     slot_idx = slot_to_index(dc.dc_PadSlot);
     layout_idx = dc.dc_PadLayout <= BTPADL_DS ? dc.dc_PadLayout : 0;
     speed_level = dc.dc_MouseSpeed / 25;
@@ -203,7 +216,17 @@ BOOL dw_open(const struct DLEntry *e)
            (struct TagItem[]){ { GTCB_Checked, (dc.dc_Flags & BTDCF_INVERT_WHEEL) != 0 },
                                { GA_Disabled, !mouse }, { TAG_DONE, 0 } });
     y += fh + 2 + gy;
-    g = mk(SLIDER_KIND, g, ctlx, y, ctlw, bh, "Mouse speed (0 = global)", D_SPEED, PLACETEXT_LEFT,
+    /* One slider row: no device is both a mouse and headphones. The volume is
+       the sink's and acts at once, not with OK; it is ghosted while the device
+       is not connected or has no absolute volume. */
+    if (audio)
+        g = mk(SLIDER_KIND, g, ctlx, y, ctlw, bh, "Volume", D_VOLUME, PLACETEXT_LEFT,
+           (struct TagItem[]){ { GTSL_Min, 0 }, { GTSL_Max, BTVOL_MAX }, { GTSL_Level, (ULONG)volume },
+                               { GTSL_LevelFormat, (ULONG)"%ld%%" }, { GTSL_MaxLevelLen, 4 },
+                               { GTSL_DispFunc, (ULONG)volume_disp },
+                               { GA_RelVerify, TRUE }, { GA_Disabled, !has_volume }, { TAG_DONE, 0 } });
+    else
+        g = mk(SLIDER_KIND, g, ctlx, y, ctlw, bh, "Mouse speed (0 = global)", D_SPEED, PLACETEXT_LEFT,
            (struct TagItem[]){ { GTSL_Min, 0 }, { GTSL_Max, 16 }, { GTSL_Level, (ULONG)speed_level },
                                { GTSL_LevelFormat, (ULONG)"%ld%%" }, { GTSL_MaxLevelLen, 4 },
                                { GTSL_DispFunc, (ULONG)speed_disp },
@@ -254,6 +277,42 @@ BOOL dw_open(const struct DLEntry *e)
     return TRUE;
 }
 
+static void volume_show(BOOL usable)
+{
+    GT_SetGadgetAttrs(gad[D_VOLUME], win, NULL, GTSL_Level, (ULONG)volume,
+                      GA_Disabled, (ULONG)!usable, TAG_DONE);
+}
+
+static void volume_set(UBYTE v)
+{
+    BYTE err;
+
+    volume = v;
+    err = bio_volume(addr, BTVOL_SET, &volume);
+    if (err) {
+        gui_message(btc_errtext(err));
+        volume_show(FALSE);
+    }
+}
+
+void dw_on_event(const struct BTEvent *ev)
+{
+    BOOL usable;
+
+    if (!win || !gad[D_VOLUME] || volume_drag || memcmp(ev->be_Addr, addr, 6) != 0)
+        return;
+    switch (ev->be_Type) {
+    case BTEV_STREAM_VOLUME:            /* the headphones' buttons, another program, or first report */
+    case BTEV_PROFILE_DOWN:
+    case BTEV_DISCONNECTED:
+        usable = bio_volume(addr, BTVOL_GET, &volume) == 0;
+        volume_show(usable);
+        break;
+    default:
+        break;
+    }
+}
+
 static void set_flag(UWORD f, BOOL on)
 {
     if (on)
@@ -300,7 +359,10 @@ void dw_handle_idcmp(void)
             BOOL on = g && (g->Flags & GFLG_SELECTED);
 
             if (cls == IDCMP_MOUSEMOVE || !g) {
-                speed_level = code;     /* slider drag */
+                if (gad[D_VOLUME])      /* slider drag; the window has one slider */
+                    volume_drag = TRUE;
+                else
+                    speed_level = code;
                 continue;
             }
             switch (g->GadgetID) {
@@ -314,6 +376,10 @@ void dw_handle_idcmp(void)
             case D_SLOT:    slot_idx = code; break;
             case D_LAYOUT:  layout_idx = code; break;
             case D_SPEED:   speed_level = code; break;
+            case D_VOLUME:
+                volume_drag = FALSE;
+                volume_set((UBYTE)code);
+                break;
             case D_OK:
                 apply();
                 dw_close();

@@ -102,38 +102,53 @@ static void hid_quirk_setup_timeout(btstack_timer_source_t *t)
 {
     struct HidDev *d = (struct HidDev *)btstack_run_loop_get_timer_context(t);
 
-    if (d->state == HDS_SETUP && d->op == HOP_CTRL) {
+    if (d->op == HOP_CTRL) {
         BT_LOG(BTLOG_DEBUG, BTMOD_HID, "feature report 0x05 timed out");
         hid_quirk_get_report_done(d, 0xFF);
     }
 }
 
+/* Asks a DualShock 4 for its feature report 0x05. FALSE: not asked. */
+static BOOL hid_quirk_ds4_ask(struct HidDev *d)
+{
+    uint8_t st;
+
+    if (d->quirk != HQ_DS4 || d->transport != HID_TR_CLASSIC)
+        return FALSE;
+    st = hid_host_send_get_report(d->cid, HID_REPORT_TYPE_FEATURE, DS4_FEATURE_CALIB);
+    if (st != ERROR_CODE_SUCCESS) {
+        BT_LOG(BTLOG_DEBUG, BTMOD_HID, "DS4 get_report refused (0x%02x)", (unsigned)st);
+        return FALSE;
+    }
+    d->op = HOP_CTRL;
+    hid_quirk_set_timer(d, DS4_SETUP_MS, hid_quirk_setup_timeout);
+    return TRUE;
+}
+
 void hid_quirk_setup(struct HidDev *d)
 {
     d->state = HDS_SETUP;
+    /* While hid_host is busy with its SDP query it takes no control request:
+       hid_quirk_late_setup() follows when the query has ended. */
+    if (d->sdp_wait || !hid_quirk_ds4_ask(d))
+        hid_dev_ready(d);
+}
 
-    if (d->quirk == HQ_DS4 && d->transport == HID_TR_CLASSIC) {
-        uint8_t st = hid_host_send_get_report(d->cid, HID_REPORT_TYPE_FEATURE, DS4_FEATURE_CALIB);
-
-        if (st == ERROR_CODE_SUCCESS) {
-            d->op = HOP_CTRL;
-            hid_quirk_set_timer(d, DS4_SETUP_MS, hid_quirk_setup_timeout);
-            return;
-        }
-        BT_LOG(BTLOG_DEBUG, BTMOD_HID, "DS4 get_report refused (0x%02x)", (unsigned)st);
-    }
-    hid_dev_ready(d);
+void hid_quirk_late_setup(struct HidDev *d)
+{
+    if (d->state == HDS_READY && d->op == HOP_IDLE)
+        (void)hid_quirk_ds4_ask(d);      /* the reports keep coming meanwhile */
 }
 
 void hid_quirk_get_report_done(struct HidDev *d, UBYTE status)
 {
     UNUSED(status);                      /* clones may refuse the report: go on */
 
-    if (d->state != HDS_SETUP)
+    if (d->state != HDS_SETUP && d->state != HDS_READY)
         return;
     d->op = HOP_IDLE;
     btstack_run_loop_remove_timer(&d->op_timer);
-    hid_dev_ready(d);
+    hid_dev_ready(d);                    /* nothing to do after hid_quirk_late_setup() */
     if (d->quirk == HQ_DS4)
         hid_out_request(d, HOUT_DS4);
 }

@@ -1031,6 +1031,7 @@ static struct CoreLink *link_add(UBYTE transport, const bd_addr_t a, UBYTE bd_ty
     l->handle = h;
     l->incoming = incoming;
     l->role = role;
+    core_signal_start();
     return l;
 }
 
@@ -1221,6 +1222,9 @@ void core_conn_on_event(const uint8_t *pkt, uint16_t size)
         if (hci_event_disconnection_complete_get_status(pkt) == 0)
             on_link_down(pkt);
         break;
+    case GAP_EVENT_RSSI_MEASUREMENT:
+        core_signal_on_event(pkt);
+        break;
     case HCI_EVENT_ROLE_CHANGE: {
         bd_addr_t a;
         struct CoreLink *l;
@@ -1336,6 +1340,7 @@ void core_conn_power_off(void)
 
     core_timer_stop(&core_state.reconnect_timer);
     core_timer_stop(&job_timer);
+    core_signal_stop();
     for (i = 0; i < CORE_MAX_DEVICES; i++)
         if (core_jobs[i].in_use) {
             job_complete_io(&core_jobs[i], BTERR_ABORTED);

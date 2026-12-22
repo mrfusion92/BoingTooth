@@ -87,6 +87,8 @@ struct DLEntry {
     UWORD        de_Handle;             /* link handle or BT_NO_HANDLE        */
     BYTE         de_Rssi;               /* dBm, 127 unknown                   */
     UBYTE        de_Battery;            /* percent, 0xFF unknown              */
+    UBYTE        de_Signal;             /* BTSIGNAL_*                         */
+    UBYTE        de_Pad;
     struct BTDeviceConfig de_Config;
     char         de_Name[BT_NAME_LEN];  /* device name                        */
     char         de_Line[DLE_LINE_LEN]; /* formatted list line                */
@@ -135,6 +137,7 @@ BYTE   bio_setconfig(const struct BTConfig *cfg, ULONG flags);
 BYTE   bio_setscan(UBYTE mode, ULONG timeout_s);
 BYTE   bio_setdevconfig(const UBYTE addr[6], UBYTE type,
                         const struct BTDeviceConfig *dc);
+BYTE   bio_volume(const UBYTE addr[6], ULONG op, UBYTE *vol);   /* BTVOL_GET / BTVOL_SET */
 
 /* ---- gui.c: main window --------------------------------------------------- */
 
@@ -166,6 +169,7 @@ ULONG  pd_sigmask(void);
 
 BOOL   dw_open(const struct DLEntry *e);
 void   dw_handle_idcmp(void);
+void   dw_on_event(const struct BTEvent *ev);   /* volume slider follows the sink */
 void   dw_close(void);
 BOOL   dw_is_open(void);
 ULONG  dw_sigmask(void);

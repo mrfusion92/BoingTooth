@@ -14,6 +14,7 @@
 #include "audio/aud_internal.h"
 #include "device/cfg.h"
 
+#include "bluetooth_company_id.h"
 #include "btstack_event.h"
 #include "btstack_util.h"
 #include "classic/avdtp.h"
@@ -39,6 +40,8 @@ static uint8_t aud_sbc_caps[4] = {
 static uint8_t aud_sbc_config[4];
 
 static void aud_a2dp_tick(btstack_timer_source_t *ts);
+static void aud_a2dp_prio_run(btstack_timer_source_t *ts);
+static void aud_a2dp_set_priority(uint8_t on);
 static void aud_a2dp_open_done(void);
 static void aud_a2dp_ctrl_timeout(btstack_timer_source_t *ts);
 static void aud_a2dp_open_timeout(btstack_timer_source_t *ts);
@@ -216,8 +219,9 @@ void aud_a2dp_init_state(void)
     btstack_run_loop_set_timer_handler(&aud_a2dp.tick, aud_a2dp_tick);
     btstack_run_loop_set_timer_handler(&aud_a2dp.ctrl_timer, aud_a2dp_ctrl_timeout);
     btstack_run_loop_set_timer_handler(&aud_a2dp.open_timer, aud_a2dp_open_timeout);
+    btstack_run_loop_set_timer_handler(&aud_a2dp.prio_timer, aud_a2dp_prio_run);
     btstack_run_loop_set_timer_handler(&aud_a2dp.avrcp_connect_timer, aud_a2dp_avrcp_timeout);
-    aud_a2dp.volume = 64;
+    aud_avrcp_volume_reset();
     aud_a2dp_update_caps();
 
     aud_ep = a2dp_source_create_stream_endpoint(AVDTP_AUDIO, AVDTP_CODEC_SBC,
@@ -235,6 +239,7 @@ void aud_a2dp_shutdown(void)
     aud_a2dp_timer_stop(&aud_a2dp.tick);
     aud_a2dp_timer_stop(&aud_a2dp.ctrl_timer);
     aud_a2dp_timer_stop(&aud_a2dp.open_timer);
+    aud_a2dp_timer_stop(&aud_a2dp.prio_timer);
     aud_a2dp_timer_stop(&aud_a2dp.avrcp_connect_timer);
     aud_a2dp_flush(BTERR_NOTCONNECTED);
     aud_a2dp_complete_ctrl(BTERR_NOTCONNECTED);
@@ -402,6 +407,45 @@ void aud_a2dp_close(void)
 }
 
 /* ---------------------------------------------------------------------- */
+/* Radio priority                                                           */
+/* ---------------------------------------------------------------------- */
+
+/*
+ * Wi-Fi, scans and the other links share the radio of the chip. A Broadcom
+ * controller treats an ACL link as ordinary data until the host says that it
+ * carries audio; other hosts send the same command when A2DP starts. Never
+ * during connection setup: the controller does not answer it there.
+ */
+static const hci_cmd_t aud_bcm_acl_priority = { AUD_OP_BCM_ACL_PRIORITY, "H1" };
+
+static void aud_a2dp_prio_run(btstack_timer_source_t *ts)
+{
+    UNUSED(ts);
+    if (hci_get_state() != HCI_STATE_WORKING || hci_connection_for_handle(aud_a2dp.prio_handle) == NULL)
+        return;                          /* the priority ends with the link */
+    if (!hci_can_send_command_packet_now()) {
+        aud_a2dp_timer_start(&aud_a2dp.prio_timer, AUD_A2DP_PRIO_RETRY_MS);
+        return;
+    }
+    hci_send_cmd(&aud_bcm_acl_priority, aud_a2dp.prio_handle, aud_a2dp.prio_want);
+}
+
+static void aud_a2dp_set_priority(uint8_t on)
+{
+    struct PortInfo pi;
+
+    aud_a2dp_timer_stop(&aud_a2dp.prio_timer);
+    if (aud_a2dp.acl == HCI_CON_HANDLE_INVALID)
+        return;
+    port_get_info(&pi);
+    if (pi.manufacturer != BLUETOOTH_COMPANY_ID_BROADCOM_CORPORATION)
+        return;
+    aud_a2dp.prio_handle = aud_a2dp.acl;
+    aud_a2dp.prio_want = on;
+    aud_a2dp_prio_run(&aud_a2dp.prio_timer);
+}
+
+/* ---------------------------------------------------------------------- */
 /* Writing and pacing                                                       */
 /* ---------------------------------------------------------------------- */
 
@@ -411,6 +455,7 @@ static void aud_a2dp_request_send(uint32_t now)
         return;
     aud_a2dp.flags |= A2F_SEND_REQUESTED;
     aud_a2dp.send_req_ms = now;
+    aud_a2dp.req_since_ms = now;
     a2dp_source_stream_endpoint_request_can_send_now(aud_a2dp.a2dp_cid, aud_a2dp.local_seid);
 }
 
@@ -434,6 +479,7 @@ void aud_a2dp_write(struct IOBTReq *io)
     if (c->bach_Flags & BTCHF_DISCONTINUITY)
         aud_a2dp.flags |= A2F_MARKER_NEXT;
     aud_req_add_tail(&aud_a2dp.writeq, io);
+    aud_a2dp.empty_ms = 0;
     aud_a2dp.queued_samples += c->bach_Samples;
     aud_a2dp.queued_chunks++;
     if (aud_a2dp.queued_chunks > AUD_A2DP_CONGEST_Q) {
@@ -464,10 +510,15 @@ static void aud_a2dp_send_now(void)
                                                        marker, aud_a2dp.rtp_ts,
                                                        ((uint8_t *)c) + 7, (uint16_t)(c->bach_Bytes + 1));
     if (status == BTSTACK_ACL_BUFFERS_FULL) {
+        uint32_t since = aud_a2dp.req_since_ms;
+
         aud_a2dp.status_bits |= BTWS_CONGESTED;
         aud_a2dp_request_send(now);
+        aud_a2dp.req_since_ms = since;   /* still the same chunk */
         return;
     }
+    if (now - aud_a2dp.req_since_ms > aud_a2dp.wait_max_ms)
+        aud_a2dp.wait_max_ms = now - aud_a2dp.req_since_ms;
     samples = c->bach_Samples;
     aud_a2dp.flags &= (UBYTE)~A2F_MARKER_NEXT;
     aud_a2dp.rtp_ts += samples;
@@ -486,7 +537,7 @@ static void aud_a2dp_tick(btstack_timer_source_t *ts)
 {
     uint32_t now = btstack_run_loop_get_time_ms();
     uint32_t delta = now - aud_a2dp.last_ms;
-    uint32_t total, cap;
+    uint32_t total, late, cap;
     struct IOBTReq *io;
 
     if (aud_a2dp.state != A2S_STREAMING)
@@ -495,7 +546,12 @@ static void aud_a2dp_tick(btstack_timer_source_t *ts)
     total = delta * aud_a2dp.rate + aud_a2dp.credit_frac;
     aud_a2dp.credit += total / 1000;
     aud_a2dp.credit_frac = total % 1000;
-    cap = (uint32_t)AUD_A2DP_CREDIT_MAX * aud_a2dp.frames_per_chunk * aud_samples_per_frame();
+    /* What a radio stall kept back is owed to the sink: without it every stall
+       would leave the sink's buffer a little emptier, until it runs dry. */
+    late = (uint32_t)AUD_A2DP_LATE_CHUNKS * aud_a2dp.frames_per_chunk * aud_samples_per_frame();
+    cap = aud_a2dp.rate * AUD_A2DP_CATCHUP_MS / 1000;
+    if (cap < late)
+        cap = late;
     if (aud_a2dp.credit > cap)
         aud_a2dp.credit = cap;
 
@@ -509,11 +565,19 @@ static void aud_a2dp_tick(btstack_timer_source_t *ts)
             aud_a2dp.congestion++;
             aud_a2dp.send_req_ms = now;
         }
-    } else if (aud_a2dp.credit >= cap && !(aud_a2dp.flags & A2F_MARKER_NEXT)) {
-        /* nothing queued although a whole chunk of time passed: underrun */
-        aud_a2dp.underruns++;
-        aud_a2dp.status_bits |= BTWS_UNDERRUN;
-        aud_a2dp.flags |= A2F_MARKER_NEXT;
+    } else {
+        aud_a2dp.empty_ms += delta;
+        if (aud_a2dp.empty_ms * aud_a2dp.rate / 1000 >= late) {
+            /* nothing to send for a while: underrun. That time is lost, not owed. */
+            aud_a2dp.empty_ms = late * 1000 / aud_a2dp.rate + 1;
+            if (aud_a2dp.credit > late)
+                aud_a2dp.credit = late;
+            if (!(aud_a2dp.flags & A2F_MARKER_NEXT)) {
+                aud_a2dp.underruns++;
+                aud_a2dp.status_bits |= BTWS_UNDERRUN;
+                aud_a2dp.flags |= A2F_MARKER_NEXT;
+            }
+        }
     }
     btstack_run_loop_set_timer(ts, AUD_A2DP_TICK_MS);
     btstack_run_loop_add_timer(ts);
@@ -620,10 +684,12 @@ static void aud_a2dp_lost(BTErr err, BOOL signaling_gone)
                                A2F_SUSPEND_AT_START);
     if (aud_a2dp.acl != HCI_CON_HANDLE_INVALID)
         core_link_power_mode(&aud_profile_a2dp, aud_a2dp.acl, CORE_LPM_IDLE);
+    if (aud_a2dp.prio_want)
+        aud_a2dp_set_priority(0);
     aud_a2dp.state = A2S_IDLE;
     if (signaling_gone) {
         aud_a2dp.a2dp_cid = 0;
-        aud_a2dp.abs_volume_supported = 0;
+        aud_avrcp_volume_reset();
     }
     if (aud_streams[A2DP_SLOT].kind != 0) {
         if (aud_streams[A2DP_SLOT].open_req != NULL && (aud_streams[A2DP_SLOT].open_flags & BTSOF_WAIT)) {
@@ -758,6 +824,8 @@ void aud_a2dp_packet_handler(uint8_t type, uint16_t channel, uint8_t *p, uint16_
         aud_a2dp.last_ms = btstack_run_loop_get_time_ms();
         aud_a2dp.credit = (uint32_t)aud_a2dp.frames_per_chunk * aud_samples_per_frame();
         aud_a2dp.credit_frac = 0;
+        aud_a2dp.empty_ms = 0;
+        aud_a2dp.wait_max_ms = 0;
         aud_a2dp.rtp_ts = 0;
         aud_a2dp.queued_samples = 0;
         aud_a2dp.queued_chunks = 0;
@@ -765,6 +833,7 @@ void aud_a2dp_packet_handler(uint8_t type, uint16_t channel, uint8_t *p, uint16_
         aud_a2dp_timer_start(&aud_a2dp.tick, AUD_A2DP_TICK_MS);
         if (aud_a2dp.acl != HCI_CON_HANDLE_INVALID)
             core_link_power_mode(&aud_profile_a2dp, aud_a2dp.acl, CORE_LPM_ACTIVE);
+        aud_a2dp_set_priority(1);
         aud_avrcp_set_status(AVRCP_PLAYBACK_STATUS_PLAYING);
         aud_a2dp_complete_ctrl(BT_OK);
         aud_a2dp_sync_state(BT_OK);
@@ -780,6 +849,7 @@ void aud_a2dp_packet_handler(uint8_t type, uint16_t channel, uint8_t *p, uint16_
         aud_suspended_once = TRUE;
         if (aud_a2dp.acl != HCI_CON_HANDLE_INVALID)
             core_link_power_mode(&aud_profile_a2dp, aud_a2dp.acl, CORE_LPM_IDLE);
+        aud_a2dp_set_priority(0);
         aud_avrcp_set_status(AVRCP_PLAYBACK_STATUS_PAUSED);
         aud_a2dp_complete_ctrl(BT_OK);
         aud_a2dp_sync_state(BT_OK);
@@ -855,9 +925,11 @@ void aud_a2dp_set_volume(UBYTE v)
 {
     if (v > 127)
         v = 127;
+    if (aud_a2dp.a2dp_cid == 0)
+        return;                          /* no sink: the next one keeps its own volume */
     aud_a2dp.volume = v;
-    if (aud_a2dp.abs_volume_supported && aud_a2dp.avrcp_cid != 0)
-        avrcp_controller_set_absolute_volume(aud_a2dp.avrcp_cid, v);
+    aud_a2dp.volume_want = v;
+    aud_avrcp_volume_send();
 }
 
 void aud_a2dp_preempt(BOOL on)
@@ -879,6 +951,15 @@ void aud_a2dp_preempt(BOOL on)
         aud_a2dp_sync_state(BT_OK);
         aud_a2dp_try_resume();
     }
+}
+
+void aud_a2dp_log_stats(void)
+{
+    AUD_LOG(BTLOG_INFO, "device: %lu packets, %lu underruns, %lu drops, %lu congested, longest wait %lu ms",
+            (unsigned long)aud_a2dp.packets_sent, (unsigned long)aud_a2dp.underruns,
+            (unsigned long)aud_a2dp.drops, (unsigned long)aud_a2dp.congestion,
+            (unsigned long)aud_a2dp.wait_max_ms);
+    aud_a2dp.wait_max_ms = 0;
 }
 
 void aud_a2dp_fill_info(struct AudInfo *out)

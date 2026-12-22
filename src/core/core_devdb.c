@@ -323,6 +323,8 @@ void core_rec_to_info(const struct CoreRecord *r, struct BTDeviceInfo *out)
     d = core_disc_lookup(r->addr, r->addr_type);
     out->bd_Rssi = d ? d->rssi : 127;
     out->bd_Battery = r->battery;
+    out->bd_Signal = l ? l->signal : BTSIGNAL_UNKNOWN;
+    out->bd_SignalDb = l ? l->signal_db : 0;
     out->bd_LastSeen = r->last_seen;
     core_utf8_to_latin1(out->bd_Name, sizeof(out->bd_Name), r->name, sizeof(r->name));
     core_rec_config_get(r, &out->bd_Config);

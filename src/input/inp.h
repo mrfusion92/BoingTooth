@@ -62,7 +62,7 @@ void  inp_kbd_close(BYTE slot);          /* key-up for everything still down */
 
 void  inp_kbd_begin(BYTE slot);          /* start of one report              */
 void  inp_kbd_usage(BYTE slot, UWORD usage, BOOL down);   /* page 0x07 usage  */
-void  inp_kbd_rollover(BYTE slot);       /* ErrorRollOver: keep previous state */
+void  inp_kbd_rollover(BYTE slot);       /* ErrorRollOver: keep the ordinary keys, take the modifiers */
 void  inp_kbd_end(BYTE slot);            /* diff against previous, emit events */
 
 void  inp_consumer(BYTE slot, UWORD usage, BOOL down);    /* page 0x0C        */

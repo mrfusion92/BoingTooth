@@ -20,6 +20,7 @@
 #include "input/inp.h"
 #include "input/pad.h"
 #include "btstack_util.h"
+#include "classic/hid_host.h"
 #include "gap.h"
 
 struct HidDev hid_devs[HID_MAX_DEVS];
@@ -29,6 +30,7 @@ static BOOL hid_up;
 static BTErr hid_prof_connect(const bd_addr_t addr, UBYTE addr_type, ULONG connf);
 static void  hid_prof_disconnect(const bd_addr_t addr, UBYTE addr_type);
 static void  hid_prof_unpairing(const bd_addr_t addr, UBYTE addr_type);
+static void  hid_prof_removed(const bd_addr_t addr, UBYTE addr_type);
 static void  hid_prof_power(BOOL on);
 static BTErr hogp_prof_connect(const bd_addr_t addr, UBYTE addr_type, ULONG connf);
 static void  hogp_prof_disconnect(const bd_addr_t addr, UBYTE addr_type);
@@ -53,7 +55,7 @@ const struct CoreProfile hid_profile = {
     hid_prof_connect,
     hid_prof_disconnect,
     hid_prof_unpairing,
-    NULL,                                /* device_removed: identity lives with the record */
+    hid_prof_removed,
     hid_prof_power
 };
 
@@ -72,7 +74,7 @@ const struct CoreProfile hogp_profile = {
     hogp_prof_connect,
     hogp_prof_disconnect,
     hogp_prof_unpairing,
-    NULL,
+    hid_prof_removed,
     hogp_prof_power
 };
 
@@ -131,6 +133,7 @@ struct HidDev *hid_dev_alloc(const bd_addr_t addr, UBYTE addr_type, UBYTE transp
 
     for (i = 0; i < HID_MAX_DEVS; i++) {
         struct HidDev *d = &hid_devs[i];
+        struct HidCacheRec rec;
         LONG v;
 
         if (d->state != HDS_FREE)
@@ -160,6 +163,13 @@ struct HidDev *hid_dev_alloc(const bd_addr_t addr, UBYTE addr_type, UBYTE transp
             d->pid     = (UWORD)((ULONG)v & 0xFFFF);
             d->version = (UWORD)core_device_get_setting(addr, addr_type, HID_SET_HVER, 0);
             d->id_known = 1;
+        }
+        if (hid_cache_load(addr, addr_type, &rec)) {
+            d->no_id = (rec.flags & HIDC_F_NO_ID) != 0;
+            if (transport == HID_TR_CLASSIC && rec.desc_len != 0) {
+                memcpy(hid_cl_known[i], rec.desc, rec.desc_len);
+                d->known_len = rec.desc_len;
+            }
         }
         hid_dev_load_config(d);
         return d;
@@ -317,8 +327,32 @@ void hid_dev_load_config(struct HidDev *d)
     }
 }
 
+/* Keeps what the next connection can use, unless it came from there. */
+static void hid_dev_remember(const struct HidDev *d)
+{
+    struct HidCacheRec rec;
+
+    if (d->desc_own || !core_device_is_paired(d->addr, d->addr_type))
+        return;
+    memset(&rec, 0, sizeof rec);
+    bd_addr_copy(rec.addr, d->addr);
+    rec.addr_type = d->addr_type;
+    if (d->no_id && !d->id_known)
+        rec.flags = HIDC_F_NO_ID;
+    if (d->transport == HID_TR_CLASSIC && d->protocol == HID_PROTOCOL_MODE_REPORT) {
+        rec.desc = hid_descriptor_storage_get_descriptor_data(d->cid);
+        rec.desc_len = hid_descriptor_storage_get_descriptor_len(d->cid);
+        if (rec.desc == NULL || rec.desc_len > HIDC_DESC_MAX)
+            rec.desc_len = 0;
+    }
+    if (rec.desc_len != 0 || rec.flags != 0)
+        hid_cache_store(&rec);
+}
+
 void hid_dev_ready(struct HidDev *d)
 {
+    BOOL again = (d->connect_time != 0);  /* set up anew: the descriptor had changed */
+
     if (d->state == HDS_READY)
         return;
 
@@ -331,6 +365,7 @@ void hid_dev_ready(struct HidDev *d)
         if (core_device_get_setting(d->addr, d->addr_type, HID_SET_HVER, 0) != (LONG)d->version)
             (void)core_device_set_setting(d->addr, d->addr_type, HID_SET_HVER, (LONG)d->version);
     }
+    hid_dev_remember(d);
 
     d->state = HDS_READY;
     d->connect_time = btstack_run_loop_get_time_ms();
@@ -341,11 +376,12 @@ void hid_dev_ready(struct HidDev *d)
 
     if (d->transport == HID_TR_LE)
         core_device_add_profiles(d->addr, d->addr_type, BTPROF_HOGP);
-    core_profile_state(hid_profile_of(d), d->addr, d->addr_type, CORE_PSTATE_CONNECTED, 0);
-    BT_LOG(BTLOG_INFO, BTMOD_HID, "%s ready: kinds 0x%x, %s, %04x:%04x",
+    if (!again)
+        core_profile_state(hid_profile_of(d), d->addr, d->addr_type, CORE_PSTATE_CONNECTED, 0);
+    BT_LOG(BTLOG_INFO, BTMOD_HID, "%s ready: kinds 0x%x, %s, %04x:%04x%s",
            bd_addr_to_str(d->addr), (unsigned)d->kinds,
            d->transport == HID_TR_LE ? "LE" : "classic",
-           (unsigned)d->vid, (unsigned)d->pid);
+           (unsigned)d->vid, (unsigned)d->pid, d->desc_own ? ", stored descriptor" : "");
 
     if (d->kinds & HIDK_KEYBOARD)
         hid_out_request(d, HOUT_LED);    /* LED shows the current Caps Lock state */
@@ -452,6 +488,13 @@ static void hid_prof_unpairing(const bd_addr_t addr, UBYTE addr_type)
 {
     /* The bond is about to go: ask the device to forget us too. */
     hid_prof_disc(&hid_profile, addr, addr_type, HID_TR_CLASSIC, TRUE);
+}
+
+/* The record is gone, and the settings with the identity in it. */
+static void hid_prof_removed(const bd_addr_t addr, UBYTE addr_type)
+{
+    UNUSED(addr_type);
+    hid_cache_forget(addr);
 }
 
 static void hogp_prof_disconnect(const bd_addr_t addr, UBYTE addr_type)

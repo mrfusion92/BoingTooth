@@ -32,8 +32,8 @@ What works
    microphone.
  - Preferences program SYS:Prefs/BoingTooth, command C:BoingTooth.
  - File exchange with phones and computers (OBEX Object Push): C:BTObex
-   receives files into an inbox drawer and sends files from the Shell or by
-   dropping icons on its "Bluetooth" AppIcon.
+   receives files into an inbox drawer and sends files from the Shell or from
+   the "Bluetooth" menu of Workbench.
 
 Requirements
 ------------
@@ -62,7 +62,8 @@ SYS:Prefs/BoingTooth: Search, select a device, Pair. Settings... has the global
 options; "Ctrl+Alt+Del reboots" is set per keyboard in its device settings.
 File exchange... has the settings for receiving files (inbox, who may send,
 maximum size) and starts or stops it. Files are sent from Workbench (the
-"Bluetooth" icon, Tools menu) or with BTObex SEND.
+"Bluetooth" menu, or Tools on AmigaOS 3.1; optionally a "Bluetooth" icon) or
+with BTObex SEND.
 
 C:BoingTooth:
     BoingTooth START [WAIT] [TIMEOUT=n] [QUIET] [BAUD=n] [FIRMWARE=file] [SNOOP]

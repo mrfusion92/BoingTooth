@@ -23,7 +23,7 @@
  * Deliberately NOT defined (do not add):
  *   HAVE_MALLOC                          static pools only (btstack_memory.c)
  *   ENABLE_ATT_DELAYED_RESPONSE          att_server_init(db, NULL, NULL) is safe
- *                                        only without it (INTEGRATION V-3)
+ *                                        only without it (P2 section 4)
  *   ENABLE_LE_PERIPHERAL                 BoingTooth is always LE central
  *   ENABLE_SOFTWARE_AES128               the controller does AES (LE Encrypt)
  *   ENABLE_SCO_OVER_PCM, ENABLE_BCM_PCM_WBS, HAVE_SCO_TRANSPORT

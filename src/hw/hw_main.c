@@ -6,7 +6,7 @@
  * P1 entry points: platform discovery (device tree first, per-model table
  * second, constants last), shutdown, policy, board information, the BD_ADDR
  * seed, hw_quiesce() and the keyboard reset handler (design
- * P1-hardware.md sections 5, 12, 13 and 14.1).
+ * P1-hardware.md sections 5, 12 and 13).
  *
  * hw_init() touches no hardware register except to read: the PL011
  * identity, and CR to see whether somebody enabled the UART before us.

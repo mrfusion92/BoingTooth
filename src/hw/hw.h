@@ -11,8 +11,7 @@
 
 /*
  * P1 - Raspberry Pi hardware platform. Public interface for P2 (port) and
- * P7 (device, INFO). Design: docs/design/P1-hardware.md, amended by
- * docs/design/INTEGRATION.md (binding).
+ * P7 (device, INFO). Design: docs/design/P1-hardware.md.
  *
  * Tasks: hw_init, hw_shutdown, hw_set_policy, hw_power, hw_power_shared,
  * hw_get_info, hw_get_bdaddr_seed run on any task; hw_quiesce runs in any

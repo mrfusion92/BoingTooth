@@ -573,7 +573,7 @@ void  obx_wb_exit(void);
 ULONG obx_wb_sigmask(void);
 void  obx_wb_handle(void);                           /* AppMessages */
 void  obx_wb_message(struct AppMessage *am);
-void  obx_wb_refresh(void);                          /* AppIcon on/off after settings */
+void  obx_wb_refresh(void);                          /* menu; AppIcon as in the settings */
 BOOL  obx_wb_queue(struct ObxJob *job);              /* FALSE: queue full */
 
 #endif /* BT_OBEX_H */

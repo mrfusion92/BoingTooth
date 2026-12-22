@@ -378,11 +378,21 @@ static LONG cmd_info(void)
                 if (n)
                     BT_PutStr("Devices\n");
                 for (i = 0; i < n; i++) {
+                    static const char *const level[] = { "", "weak", "fair", "good" };
+                    char sig[32];
+
+                    sig[0] = 0;
+                    if ((list[i].bd_Flags & BTDF_CONNECTED) && list[i].bd_Signal &&
+                        list[i].bd_Signal <= BTSIGNAL_GOOD)
+                        snprintf(sig, sizeof(sig), ", signal %s (%d %s)", level[list[i].bd_Signal],
+                                 (int)list[i].bd_SignalDb,
+                                 list[i].bd_AddrType == BTADDR_CLASSIC ? "dB" : "dBm");
                     btc_addrstr(list[i].bd_Addr, a);
-                    BT_Printf("  %s  %-14s %-24s%s\n", (LONG)a, (LONG)btc_kind(list[i].bd_Kind),
+                    BT_Printf("  %s  %-14s %-24s%s%s\n", (LONG)a, (LONG)btc_kind(list[i].bd_Kind),
                            (LONG)(list[i].bd_Config.dc_Alias[0] ? list[i].bd_Config.dc_Alias
                                                                 : list[i].bd_Name),
-                           (LONG)((list[i].bd_Flags & BTDF_CONNECTED) ? "  connected" : ""));
+                           (LONG)((list[i].bd_Flags & BTDF_CONNECTED) ? "  connected" : ""),
+                           (LONG)sig);
                 }
             }
             FreeVec(list);
@@ -528,7 +538,7 @@ static LONG cmd_snoop(void)
 
 /* ---- RESET ------------------------------------------------------------------- */
 
-/* Debug command (P2 R7.8, P2-T11, P2-T13): BTCMD_POWER with io_Length = BT_POWER_RESET makes
+/* Debug command (P2 6.5, P2-T11, P2-T13): BTCMD_POWER with io_Length = BT_POWER_RESET makes
    the port start a chip recovery; NOPARK (iobt_Arg1) first turns off the UART parking. */
 static LONG cmd_reset(void)
 {

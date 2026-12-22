@@ -277,7 +277,6 @@ const struct CoreProfile aud_profile_hfp = {
 static void aud_hci_handler(uint8_t type, uint16_t channel, uint8_t *p, uint16_t n)
 {
     UNUSED(channel);
-    UNUSED(n);
     if (type != HCI_EVENT_PACKET)
         return;
     switch (hci_event_packet_get_type(p)) {
@@ -286,6 +285,11 @@ static void aud_hci_handler(uint8_t type, uint16_t channel, uint8_t *p, uint16_t
             aud_hfp_update_codecs();
             aud_a2dp_update_caps();
         }
+        break;
+    case HCI_EVENT_COMMAND_COMPLETE:
+        if (n >= 6 && hci_event_command_complete_get_command_opcode(p) == AUD_OP_BCM_ACL_PRIORITY)
+            AUD_LOG(BTLOG_INFO, "A2DP link priority %s, status 0x%02x",
+                    aud_a2dp.prio_want ? "high" : "normal", (unsigned)p[5]);
         break;
     case HCI_EVENT_DISCONNECTION_COMPLETE:
         if (hci_event_disconnection_complete_get_status(p) == 0)

@@ -3,11 +3,13 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 /*
- * C:BTObex Workbench integration (P8 11.4): the "Bluetooth" AppIcon, the two
- * Tools-menu items, AppMessages (dropped / selected files) and the send queue.
+ * C:BTObex Workbench integration (P8 11.4): the two items of the "Bluetooth"
+ * menu (of the Tools menu before workbench.library 45), the "Bluetooth"
+ * AppIcon, AppMessages (dropped / selected files) and the send queue.
  *
- * Everything is active only when workbench.library and icon.library are open
- * and the APPICON setting is on; otherwise every function here does nothing.
+ * The menu items are there whenever Workbench runs, the AppIcon only when the
+ * APPICON setting is on. Without workbench.library every function here does
+ * nothing.
  *
  * The queue is obx_g.jobs. A job is appended with obx_wb_queue(); when no job
  * runs (obx_g.cur_job == NULL) obx_job_next() is called to take the head of
@@ -36,25 +38,40 @@
 #define ID_APPICON  1
 #define ID_APPSEND  2
 #define ID_APPPREFS 3
+#define ID_APPTITLE 4
+
+#define WB_TITLE_VERSION 45                /* WBAPPMENUA_GetTitleKey */
 
 #define WB_PATH_MAX OBX_PATH_MAX
-#define WB_RETRY_MS 2000                   /* AppIcon retry until Workbench runs */
+#define WB_RETRY_MS 2000                   /* retry until Workbench runs */
 
 static struct ObxTimer wb_retry_t;         /* zero (not armed) until obx_wb_init */
+static struct AppMenuItem *menu_title;     /* our own "Bluetooth" menu */
+static ULONG menu_key;                     /* its key, 0 = items go to Tools */
+static BOOL  menu_in_tools;                /* own menu refused by this Workbench */
 
 static BOOL wb_active(void)
 {
-    return WorkbenchBase && IconBase && obx_g.appport;
+    return WorkbenchBase && obx_g.appport;
 }
 
 /* AppIcon and menu items on/off ------------------------------------------ */
 
-static void wb_remove(void)
+static void icon_remove(void)
 {
     if (obx_g.appicon) {
         RemoveAppIcon(obx_g.appicon);
         obx_g.appicon = NULL;
     }
+    if (obx_g.appdobj) {
+        FreeDiskObject(obx_g.appdobj);
+        obx_g.appdobj = NULL;
+    }
+}
+
+static void menu_remove(void)
+{
+    /* the items first, then the title they hang on */
     if (obx_g.menu_send) {
         RemoveAppMenuItem(obx_g.menu_send);
         obx_g.menu_send = NULL;
@@ -63,14 +80,73 @@ static void wb_remove(void)
         RemoveAppMenuItem(obx_g.menu_prefs);
         obx_g.menu_prefs = NULL;
     }
-    if (obx_g.appdobj) {
-        FreeDiskObject(obx_g.appdobj);
-        obx_g.appdobj = NULL;
+    if (menu_title) {
+        RemoveAppMenuItem(menu_title);
+        menu_title = NULL;
     }
+    menu_key = 0;
+    menu_in_tools = FALSE;
 }
 
-/* Adds whatever is missing of the AppIcon and the two menu items. */
-static void wb_add(void)
+static struct AppMenuItem *menu_item(ULONG id, const char *text)
+{
+    struct TagItem tags[2];
+
+    tags[0].ti_Tag = menu_key ? WBAPPMENUA_UseKey : TAG_IGNORE;
+    tags[0].ti_Data = menu_key;
+    tags[1].ti_Tag = TAG_DONE;
+    tags[1].ti_Data = 0;
+    return AddAppMenuItemA(id, 0, (CONST_STRPTR)text, obx_g.appport, menu_key ? tags : NULL);
+}
+
+static BOOL menu_try_title(void)
+{
+    struct TagItem tags[2];
+
+    menu_key = 0;
+    tags[0].ti_Tag = WBAPPMENUA_GetTitleKey;
+    tags[0].ti_Data = (ULONG)&menu_key;
+    tags[1].ti_Tag = TAG_DONE;
+    tags[1].ti_Data = 0;
+    menu_title = AddAppMenuItemA(ID_APPTITLE, 0, (CONST_STRPTR) "Bluetooth", obx_g.appport, tags);
+    if (menu_title && menu_key)
+        return TRUE;
+    if (menu_title) {                      /* tag ignored: this is a plain Tools item */
+        RemoveAppMenuItem(menu_title);
+        menu_title = NULL;
+        menu_in_tools = TRUE;
+    }
+    menu_key = 0;
+    return FALSE;
+}
+
+/* Adds whatever is missing of the two items, in a menu of our own where
+   Workbench can make one, else in Tools. */
+static void menu_add(void)
+{
+    if (!menu_title && !menu_in_tools) {
+        if (WorkbenchBase->lib_Version < WB_TITLE_VERSION) {
+            menu_in_tools = TRUE;
+        } else if (!menu_try_title() && !menu_in_tools) {
+            /* Refused: Workbench does not run yet, or it does and has no own
+               menus for us. A plain item tells which; the title is tried once
+               more, as Workbench may have started in between. */
+            struct AppMenuItem *probe = menu_item(ID_APPSEND, "Send to Bluetooth device...");
+
+            if (!probe)
+                return;                    /* not running: wb_retry */
+            RemoveAppMenuItem(probe);
+            if (!menu_try_title())
+                menu_in_tools = TRUE;
+        }
+    }
+    if (!obx_g.menu_send)
+        obx_g.menu_send = menu_item(ID_APPSEND, "Send to Bluetooth device...");
+    if (!obx_g.menu_prefs)
+        obx_g.menu_prefs = menu_item(ID_APPPREFS, "Bluetooth file exchange...");
+}
+
+static void icon_add(void)
 {
     struct DiskObject *dobj;
 
@@ -89,14 +165,6 @@ static void wb_add(void)
                 FreeDiskObject(dobj);
         }
     }
-    if (!obx_g.menu_send)
-        obx_g.menu_send = AddAppMenuItemA(ID_APPSEND, 0,
-                                          (CONST_STRPTR) "Send to Bluetooth device...",
-                                          obx_g.appport, NULL);
-    if (!obx_g.menu_prefs)
-        obx_g.menu_prefs = AddAppMenuItemA(ID_APPPREFS, 0,
-                                           (CONST_STRPTR) "Bluetooth file exchange...",
-                                           obx_g.appport, NULL);
 }
 
 static void wb_retry(APTR arg)
@@ -107,24 +175,27 @@ static void wb_retry(APTR arg)
 
 void obx_wb_refresh(void)
 {
+    BOOL icon = obx_g.prefs.appicon && IconBase;
+
     if (!wb_active())
         return;
-    if (obx_g.prefs.appicon) {
-        wb_add();
-        /* At boot SERVE starts from S:User-Startup, before LoadWB, and
-           Workbench refuses AppIcons and AppMenuItems until it runs: try
-           again until everything is there. */
-        if (!obx_g.appicon || !obx_g.menu_send || !obx_g.menu_prefs)
-            obx_timer_set(&wb_retry_t, WB_RETRY_MS);
-    } else {
+    menu_add();
+    if (icon)
+        icon_add();
+    else
+        icon_remove();
+    /* At boot SERVE starts from S:User-Startup, before LoadWB, and Workbench
+       refuses AppIcons and AppMenuItems until it runs: try again until
+       everything is there. */
+    if ((icon && !obx_g.appicon) || !obx_g.menu_send || !obx_g.menu_prefs)
+        obx_timer_set(&wb_retry_t, WB_RETRY_MS);
+    else
         obx_timer_stop(&wb_retry_t);
-        wb_remove();
-    }
 }
 
 BOOL obx_wb_init(void)
 {
-    if (!WorkbenchBase || !IconBase)
+    if (!WorkbenchBase)
         return TRUE;                       /* no Workbench: nothing to do */
     obx_g.appport = CreateMsgPort();
     if (!obx_g.appport)
@@ -139,7 +210,10 @@ void obx_wb_exit(void)
     struct ObxJob *job;
 
     obx_timer_stop(&wb_retry_t);
-    wb_remove();
+    if (wb_active()) {
+        icon_remove();
+        menu_remove();
+    }
     if (obx_g.appport) {
         struct Message *m;
 
@@ -254,7 +328,7 @@ static char **collect_files(LONG numargs, struct WBArg *args, ULONG *skipped)
     return files;
 }
 
-/* The Tools menu item chosen with no icon selected. Workbench replacements
+/* The send item of the menu chosen with no icon selected. Workbench replacements
    (Directory Opus, Scalos) send it without the files selected in their own
    windows: the files are then asked for with an ASL requester. Returns the
    files as collect_files() does, or NULL; *cancelled is TRUE if the user

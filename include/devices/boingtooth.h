@@ -7,7 +7,7 @@
 
 /*
  * boingtooth.device - Bluetooth for classic Amiga with PiStorm + Emu68.
- * Public interface, API version 1 (device version 1 or newer).
+ * Public interface, API version 2 (device version 2 or newer).
  *
  * Unit 0 only. Requests are struct IOBTReq (OpenDevice fails with a
  * smaller request). Open from a Process, not a plain Task.
@@ -31,6 +31,9 @@
 
 #define BOINGTOOTH_NAME        "boingtooth.device"
 #define BOINGTOOTH_API_VERSION 2        /* lib_Version needed for this header */
+/* Commands added within an API version are marked "optional": a device that
+   does not have one answers IOERR_NOCMD, and NSCMD_DEVICEQUERY lists the ones
+   it has. Everything else of the interface stays as it was. */
 
 /* ---------------------------------------------------------------------- */
 /* OpenDevice() flags                                                       */
@@ -93,7 +96,8 @@
 #define BTCMD_STREAMREAD       (CMD_NONSTD + 49)  /* 58 */
 #define BTCMD_STREAMCTRL       (CMD_NONSTD + 50)  /* 59 */
 #define BTCMD_STREAMCLOSE      (CMD_NONSTD + 51)  /* 60 */
-                                                  /* 61..63 reserved */
+#define BTCMD_VOLUME           (CMD_NONSTD + 52)  /* 61 (API 2, optional) */
+                                                  /* 62..63 reserved */
 #define BTCMD_LAST             (CMD_NONSTD + 54)  /* 63 */
 
 /*
@@ -177,6 +181,14 @@
  *              records (HFP) -> io_Actual.
  * STREAMCTRL   iobt_Handle, io_Data=struct BTStreamCtrl, io_Length=size.
  * STREAMCLOSE  iobt_Handle.
+ * VOLUME       (optional) absolute volume of the connected A2DP sink; needs no
+ *              stream handle, so it works while another program plays.
+ *              iobt_Addr=device (all zero = the connected one), iobt_Arg1=
+ *              BTVOL_GET / BTVOL_SET, for SET iobt_Arg2=0..BTVOL_MAX
+ *              -> iobt_Arg2=volume, iobt_Addr. BTIOERR_NOTCONNECTED: no such
+ *              sink connected; BTIOERR_UNSUPPORTED: it has no absolute volume,
+ *              or has not told it yet (it does about a second after it
+ *              connects, with a BTEV_STREAM_VOLUME event).
  */
 
 /* ---------------------------------------------------------------------- */
@@ -540,6 +552,15 @@ struct BTDeviceConfig {
     char  dc_Alias[24];        /*  8 user's name, "" = device name          */
 };                             /* 32                                        */
 
+/* bd_Signal, Signal.Level: the link now, read every few seconds while it is
+   up. The value that goes with it has two scales: LE dBm; classic (BTADDR_CLASSIC)
+   dB above (+) or below (-) the controller's ideal range, 0 = inside it. */
+#define BTSIGNAL_UNKNOWN 0         /* not connected, not read yet, or a device
+                                      version without it                    */
+#define BTSIGNAL_WEAK    1
+#define BTSIGNAL_FAIR    2
+#define BTSIGNAL_GOOD    3
+
 struct BTDeviceInfo {
     UBYTE bd_Addr[6];          /*   0                                       */
     UBYTE bd_AddrType;         /*   6 BTADDR_*                              */
@@ -550,12 +571,14 @@ struct BTDeviceInfo {
     UWORD bd_Profiles;         /*  16 BTPROF_* supported                    */
     UWORD bd_ActiveProfiles;   /*  18 BTPROF_* connected                    */
     UWORD bd_Handle;           /*  20 link handle or BT_NO_HANDLE           */
-    BYTE  bd_Rssi;             /*  22 dBm, 127 unknown                      */
+    BYTE  bd_Rssi;             /*  22 dBm in the last search, 127 unknown   */
     UBYTE bd_Battery;          /*  23 percent, 0xFF unknown                 */
     ULONG bd_LastSeen;         /*  24 s since 1-Jan-1978, 0 never           */
     char  bd_Name[BT_NAME_LEN];/*  28                                       */
     struct BTDeviceConfig bd_Config; /* 92                                  */
-    ULONG bd_Reserved;         /* 124                                       */
+    UBYTE bd_Signal;           /* 124 BTSIGNAL_*, while connected           */
+    BYTE  bd_SignalDb;         /* 125 see BTSIGNAL_*                        */
+    UWORD bd_Reserved;         /* 126                                       */
 };                             /* 128                                       */
 
 /* ---------------------------------------------------------------------- */
@@ -792,6 +815,13 @@ struct BTRfcParams {
 /* Audio streams                                                            */
 /* ---------------------------------------------------------------------- */
 
+/* BTCMD_VOLUME iobt_Arg1 and the largest volume. The volume is the sink's own:
+   connecting never changes it, and its buttons change it at any time. Every
+   change, from either side, is a BTEV_STREAM_VOLUME event. */
+#define BTVOL_GET            0
+#define BTVOL_SET            1
+#define BTVOL_MAX            127
+
 /* Stream kinds (BTStreamParams.sp_Kind) */
 #define BTSTREAM_A2DP        1   /* A2DP source to a sink (headphones/speaker) */
 #define BTSTREAM_HFP         2   /* HFP AG audio (SCO) to a headset */
@@ -836,7 +866,7 @@ struct BTStreamParams {
     UWORD sp_MaxChunkBytes;    /* 16 out (A2DP): max bach_Bytes per chunk   */
     UWORD sp_ScoBytes;         /* 18 out (HFP): SCO payload bytes per HCI packet */
     UWORD sp_QueueChunks;      /* 20 out: device write queue depth          */
-    UWORD sp_Volume;           /* 22 out: A2DP 0..127, HFP speaker gain 0..15 */
+    UWORD sp_Volume;           /* 22 out: A2DP 0..127 (127 without BTSOF_ABSVOLUME), HFP speaker gain 0..15 */
     ULONG sp_DelayUs;          /* 24 out (A2DP): sink delay report in us, 0 = unknown */
     UBYTE sp_Address[6];       /* 28 out: address of the device the stream is bound to */
     UWORD sp_Reserved;         /* 34 0                                      */
@@ -887,7 +917,8 @@ struct BTStreamCtrl {
 #define BTSCTL_SUSPEND      2  /* A2DP: suspend streaming */
 #define BTSCTL_GETSTATE     3  /* out: bsc_State, bsc_Value = sp_Volume */
 #define BTSCTL_WAITSTATE    4  /* complete when state != bsc_State or volume changed; out as GETSTATE */
-#define BTSCTL_SETVOLUME    5  /* A2DP: 0..127 (absolute volume); HFP: speaker gain 0..15 */
+#define BTSCTL_SETVOLUME    5  /* A2DP: 0..127 (absolute volume; no effect on a sink without it, see BTCMD_VOLUME);
+                                  HFP: speaker gain 0..15 */
 #define BTSCTL_SETMICGAIN   6  /* HFP: microphone gain 0..15 */
 #define BTSCTL_FLUSH        7  /* abort queued STREAMWRITEs of this handle (IOERR_ABORTED) */
 #define BTSCTL_FORCECVSD    8  /* HFP: renegotiate the audio connection with CVSD only */
@@ -942,6 +973,7 @@ struct BTStreamCtrl {
 #define BTEV_PROFILE_DOWN     0x0204 /* Conn, be_Profile, be_Status          */
 #define BTEV_DEVICE_CHANGED   0x0205 /* Device: record added/removed/changed */
 #define BTEV_BATTERY          0x0206 /* Battery                              */
+#define BTEV_SIGNAL           0x0207 /* Signal: a connected device, changed  */
 #define BTEV_PAIR_REQUEST     0x0301 /* Pair: answer with PAIRREPLY; be_Detail = request id */
 #define BTEV_PAIR_KEYPRESS    0x0302 /* Pair: Digits typed on the remote     */
 #define BTEV_PAIR_DONE        0x0303 /* be_Status = result                   */
@@ -1009,6 +1041,7 @@ struct BTEvent {
                  UBYTE Pad[3]; char Name[56]; } Conn;
         struct { UWORD Change; UWORD Flags; } Device;
         struct { UBYTE Percent; UBYTE Source; UWORD Pad; } Battery;
+        struct { UBYTE Level; BYTE Db; UWORD Pad; } Signal;
         struct { UBYTE Method; UBYTE Flags; UBYTE Digits; UBYTE Pad;
                  ULONG Value; ULONG ClassOfDevice; char Name[56]; } Pair;
         struct { UBYTE Slot; BYTE Port; UBYTE NumButtons; UBYTE NumAxes;

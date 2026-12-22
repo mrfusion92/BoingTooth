@@ -36,7 +36,7 @@
 struct ObxPrefs {
     char  inbox[OBX_PREFS_PATH_MAX];   /* INBOX, default "SYS:BTInbox"            */
     UBYTE accept;                      /* ACCEPT: OBX_ACC_*                       */
-    UBYTE appicon;                     /* APPICON: 1 (default)                    */
+    UBYTE appicon;                     /* APPICON: 0 (default), 1 = on Workbench  */
     UBYTE progress;                    /* PROGRESS: 0 = only asked/started transfers (default), 1 = always */
     UBYTE pad;
     ULONG maxsize;                     /* MAXSIZE in bytes, 0 = no limit (default) */
@@ -48,7 +48,7 @@ struct ObxPrefs {
    once by the receiver. */
 #define OBX_MSG_QUIT       1       /* BTObex STOP, preferences Stop               */
 #define OBX_MSG_RELOAD     3       /* settings file changed: read it and apply   */
-#define OBX_MSG_SEND       4       /* queue a send job (preferences Send files)  */
+#define OBX_MSG_SEND       4       /* queue a send job (nothing here sends it)   */
 #define OBX_MSG_OPENFILES  5       /* to the preferences: open File exchange     */
 #define OBX_MSG_FRONT      6       /* to the preferences: main window to front   */
 
@@ -71,7 +71,7 @@ struct ObxMsg {
 #define OBX_R_NOMEM      3
 #define OBX_R_NOSERVER  (-1)       /* no port (obp_server_cmd only)              */
 
-/* Defaults: inbox SYS:BTInbox, TRUSTED, AppIcon on, progress off, no limit,
+/* Defaults: inbox SYS:BTInbox, TRUSTED, AppIcon off, progress off, no limit,
    no log file. */
 void obp_defaults(struct ObxPrefs *p);
 

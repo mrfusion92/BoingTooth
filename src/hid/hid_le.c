@@ -171,8 +171,11 @@ static void hid_le_dis_packet(UBYTE type, UWORD channel, UBYTE *p, UWORD size)
         break;
     case GATTSERVICE_SUBEVENT_DEVICE_INFORMATION_DONE:
         d = hid_dev_by_handle(gattservice_subevent_device_information_done_get_con_handle(p));
-        if (d != NULL && d->state == HDS_LE_DIS)
+        if (d != NULL && d->state == HDS_LE_DIS) {
+            if (!d->id_known && gattservice_subevent_device_information_done_get_att_status(p) == ATT_ERROR_SUCCESS)
+                d->no_id = 1;            /* asked and answered: not again next time */
             hid_le_after_dis(d);
+        }
         break;
     default:
         break;
@@ -295,7 +298,7 @@ BTErr hid_le_attach(const bd_addr_t addr, UBYTE addr_type, hci_con_handle_t h)
         return BTERR_LIMIT;
     d->con_handle = h;
 
-    if (!d->id_known &&
+    if (!d->id_known && !d->no_id &&
         device_information_service_client_query(h, hid_le_dis_packet) == ERROR_CODE_SUCCESS) {
         d->state = HDS_LE_DIS;
         hid_le_arm(d, HID_LE_DIS_MS);

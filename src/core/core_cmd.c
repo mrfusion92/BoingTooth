@@ -7,7 +7,7 @@
 #include "btstack_util.h"
 
 /*
- * core_cmd.c: the device commands P3 serves (INTEGRATION 4): INQUIRY,
+ * core_cmd.c: the device commands P3 serves (DESIGN section 5): INQUIRY,
  * CANCELINQUIRY, PAIR, UNPAIR, LISTPAIRED, CONNECT, DISCONNECT,
  * SETDEVICECONFIG and PAIRREPLY.
  *

@@ -4,8 +4,9 @@
 
 /*
  * BTstack port, package P2: btstack_uart_t over P1's block API (hw_uart_*),
- * baud preflight, RX-stall accounting and the best-effort "park" of the chip
- * at 115200 before the transport closes on a shared power line.
+ * baud preflight, RX-stall accounting, the filter for Broadcom's own H4
+ * packets and the best-effort "park" of the chip at 115200 before the
+ * transport closes on a shared power line.
  */
 
 #include "device/dispatch.h"
@@ -25,15 +26,96 @@ static BOOL   is_open, park_enabled;
 static UWORD  rx_len;                   /* outstanding read length, 0 = none */
 static ULONG  rx_since;
 static BOOL   rx_is_type;               /* the outstanding read is a packet type byte */
-static UBYTE *rx_buf;                   /* buffer of the outstanding read */
+static BOOL   rx_skipping;              /* the outstanding read is ours: the body of a diagnostic packet */
+static UBYTE *rx_buf;                   /* buffer of H4's outstanding read */
+static UBYTE *type_buf;                 /* where H4 reads packet types: buffer of the first read after open */
 static UWORD  bad_types;                /* packet type bytes the controller never sends */
 static UBYTE  bad_type_last;
 static BOOL   tx_busy;
 static BOOL   parking;
 static BOOL   park_cmd_active, park_cmd_done;
 
+/* Packets of Broadcom's own on the H4 line, with no HCI meaning: link-manager
+   diagnostics (type and 63 octets) and three types without a body. H4 does not
+   know them and would take every octet of a diagnostic packet for a type. */
+#define BCM_H4_LM_DIAG      0x07
+#define BCM_H4_LM_DIAG_LEN  63
+#define BCM_H4_NULL         0x00
+#define BCM_H4_TYPE49       0x31
+#define BCM_H4_TYPE52       0x34
+
+/* The same octets also turn up when H4 is out of step (0x00 above all), so
+   they are accepted on credit: each costs VENDOR_COST, each ACL, SCO or event
+   packet gives 1 back, and past the limit they count as bad types. During the
+   bring-up the limit is low: nothing but answers to commands is expected, and
+   a wrong offset repeats in every answer (issue #3). */
+#define VENDOR_COST          2
+#define VENDOR_LIMIT_BRINGUP 3          /* the 2nd in a row, the 3rd one per packet */
+#define VENDOR_LIMIT_WORKING 8          /* the 5th in a row, the 8th one per packet */
+
+static UBYTE  vendor_debt;
+static BOOL   vendor_logged;            /* one log line per open */
+static UBYTE  skip_buf[BCM_H4_LM_DIAG_LEN];
+
 /* Broadcom Update_UART_Baud_Rate to 115200 (same encoding as chipset_bcm) */
 static const UBYTE park_cmd[] = { 0x01, 0x18, 0xFC, 0x06, 0x00, 0x00, 0x00, 0xC2, 0x01, 0x00 };
+
+static void pu_bad_type(UBYTE t)
+{
+    if (bad_types != 0xFFFF)
+        bad_types++;
+    bad_type_last = t;
+    vendor_debt = 0;                    /* reported: the supervisor acts on it */
+}
+
+/* A type octet arrived. TRUE: H4 gets it. FALSE: it belonged to a packet of
+   Broadcom's own, and the next read has been started here. */
+static BOOL pu_type_received(UBYTE t)
+{
+    UBYTE limit;
+
+    switch (t) {
+    case HCI_ACL_DATA_PACKET:
+    case HCI_SCO_DATA_PACKET:
+    case HCI_EVENT_PACKET:
+        port_info.rx_packets++;
+        if (vendor_debt != 0)
+            vendor_debt--;
+        return TRUE;
+    case BCM_H4_LM_DIAG:
+    case BCM_H4_NULL:
+    case BCM_H4_TYPE49:
+    case BCM_H4_TYPE52:
+        break;
+    default:
+        /* H4 is out of step with the byte stream; it drops the octet and reads
+           the next one as a type, which can lock onto the same wrong offset in
+           every answer (issue #3): the supervisor re-opens the transport. */
+        pu_bad_type(t);
+        return TRUE;
+    }
+
+    limit = port_info.state == PORT_STATE_WORKING ? VENDOR_LIMIT_WORKING : VENDOR_LIMIT_BRINGUP;
+    vendor_debt += VENDOR_COST;
+    if (vendor_debt > limit) {
+        pu_bad_type(t);
+        return TRUE;
+    }
+    port_info.rx_vendor++;
+    if (!vendor_logged) {
+        vendor_logged = TRUE;
+        BT_LOG(BTLOG_INFO, BTMOD_PORT, "H4 packet type 0x%02x of the chip's own: passed over", (unsigned)t);
+    }
+    rx_since = port_time_ms();
+    if (t == BCM_H4_LM_DIAG) {
+        rx_skipping = TRUE;
+        rx_len = BCM_H4_LM_DIAG_LEN;
+        hw_uart_receive_block(skip_buf, BCM_H4_LM_DIAG_LEN);
+    } else {
+        hw_uart_receive_block(rx_buf, 1);
+    }
+    return FALSE;
+}
 
 static void pu_hw_received(void)
 {
@@ -41,21 +123,15 @@ static void pu_hw_received(void)
         rx_len = 0;
         return;
     }
-    if (rx_is_type) {
-        UBYTE t = rx_buf != NULL ? rx_buf[0] : HCI_EVENT_PACKET;
-
-        /* A controller sends ACL, SCO and events only. Anything else means H4
-           is out of step with the byte stream; H4 drops it and reads the next
-           byte as a type, which can lock onto the same wrong offset in every
-           answer (issue #3): the supervisor re-opens the transport. */
-        if (t == HCI_ACL_DATA_PACKET || t == HCI_SCO_DATA_PACKET || t == HCI_EVENT_PACKET) {
-            port_info.rx_packets++;
-        } else {
-            if (bad_types != 0xFFFF)
-                bad_types++;
-            bad_type_last = t;
-        }
+    if (rx_skipping) {                  /* body of a diagnostic packet: now H4's read of a type */
+        rx_skipping = FALSE;
+        rx_len = 1;
+        rx_since = port_time_ms();
+        hw_uart_receive_block(rx_buf, 1);
+        return;
     }
+    if (rx_is_type && !pu_type_received(rx_buf[0]))
+        return;
     rx_len = 0;
     if (block_received != NULL)
         block_received();
@@ -153,7 +229,12 @@ static int pu_open(void)
     is_open = TRUE;
     rx_len = 0;
     rx_buf = NULL;
+    type_buf = NULL;
+    rx_is_type = FALSE;
+    rx_skipping = FALSE;
     bad_types = 0;
+    vendor_debt = 0;
+    vendor_logged = FALSE;
     tx_busy = FALSE;
     parking = FALSE;
     port_info.baud_current = baud_now;
@@ -213,7 +294,12 @@ static void pu_receive_block(uint8_t *buffer, uint16_t len)
     rx_len = len;
     rx_buf = buffer;
     rx_since = port_time_ms();
-    rx_is_type = (len == 1);
+    /* The length alone does not tell a type: an event can have a body of one
+       octet (Inquiry Complete: its status 0x00). H4 reads types into the first
+       octet of its packet buffer, also right after open. */
+    if (type_buf == NULL)
+        type_buf = buffer;
+    rx_is_type = (len == 1 && buffer == type_buf);
     hw_uart_receive_block(buffer, len);
 }
 
@@ -308,7 +394,7 @@ ULONG port_uart_baud(void)
 
 ULONG port_uart_rx_wait_ms(ULONG now)
 {
-    if (!is_open || rx_len <= 1)
+    if (!is_open || rx_len == 0 || (rx_is_type && !rx_skipping))
         return 0;
     return now - rx_since;
 }

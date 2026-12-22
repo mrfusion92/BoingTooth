@@ -402,6 +402,7 @@ void gui_on_event(const struct BTEvent *ev)
         bio_list();
         gui_refresh_list();
     }
+    dw_on_event(ev);
     switch (ev->be_Type) {
     case BTEV_STATE:
         gui_refresh_status();
@@ -413,6 +414,7 @@ void gui_on_event(const struct BTEvent *ev)
     case BTEV_PROFILE_UP:
     case BTEV_PROFILE_DOWN:
     case BTEV_BATTERY:
+    case BTEV_SIGNAL:
         dl_on_event(ev);
         if (dl_changed())
             gui_refresh_list();

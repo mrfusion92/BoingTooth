@@ -33,7 +33,7 @@ void obp_defaults(struct ObxPrefs *p)
     memset(p, 0, sizeof(*p));
     strcpy(p->inbox, OBX_INBOX_DEFAULT);
     p->accept = OBX_ACC_TRUSTED;
-    p->appicon = 1;
+    p->appicon = 0;
     p->progress = 0;
     p->maxsize = 0;
     p->logfile[0] = 0;

@@ -1,5 +1,8 @@
 # BoingTooth research: Raspberry Pi built-in Bluetooth, per board
 
+> Notes from before the code was written; kept for the sources. Where they differ from the design,
+> [STUDY.md](../STUDY.md) §4, [P1](../design/P1-hardware.md) and the code decide.
+
 Status legend: VERIFIED = read in a fetched source; DERIVED = inferred from verified facts; UNVERIFIED = not confirmed.
 Note: DTS findings were extracted by a summarizing model from fetched file contents; exact text should be re-checked against the raw files before code is written.
 
@@ -12,6 +15,7 @@ Note: DTS findings were extracted by a summarizing model from fetched file conte
 ## 1. Chips and firmware files (per board)
 
 Sources:
+
 - Rocky Linux packaging of RPi-Distro bluez-firmware: https://git.rockylinux.org/codedude/rpi-firmware-bluez/-/raw/4af565d22461ef42f60b40a845727146e46574c7/SPECS/rpi-firmware-bluez.spec
 - Upstream firmware repo: https://github.com/RPi-Distro/bluez-firmware (commit a6d4105d0989103ea6384b65940c76add1914127 per the spec)
 - Linux btbcm.c chip table: https://raw.githubusercontent.com/torvalds/linux/master/drivers/bluetooth/btbcm.c
@@ -34,12 +38,14 @@ Chip IDs (UART HCI subversion table in btbcm.c, VERIFIED): 0x2209 BCM43430A1 (->
 Firmware name construction (btbcm.c, VERIFIED): for UART there is no postfix; names tried are brcm/<board-name><...>.hcd, then brcm/BCM<chip>.<board>.hcd, then brcm/BCM<chip>.hcd. Board name is the first root DT compatible with '/' replaced by '-'. No "-hci" suffix.
 
 Redistribution license (VERIFIED from spec):
+
 - Spec header: License "CYPRESS-WIRELESS-CONNECTIVITY-DEVICES-DRIVER-END-USER-LICENSE-AGREEMENT", installed from debian/copyright.
 - The bluez-firmware debian/copyright (https://raw.githubusercontent.com/RPi-Distro/bluez-firmware/master/debian/copyright) was NOT the right file: it is about old BCM2033 firmware 2.16 (Broadcom 2000-2003) and says it may be distributed with the BCM-LEGAL notice. Its license text for the 43430/4345 blobs is UNVERIFIED. Action: read the Cypress EULA text shipped with the firmware package before redistributing a blob in BoingTooth; do not assume GPL/free redistribution.
 
 ## 2. BT power and 32 kHz LPO
 
 Sources:
+
 - Raspberry Pi 3B+ DTS (bcm2710-rpi-3-b-plus.dts): https://raw.githubusercontent.com/raspberrypi/linux/rpi-6.1.y/arch/arm/boot/dts/bcm2710-rpi-3-b-plus.dts
 - Raspberry Pi 4B DTS: https://raw.githubusercontent.com/raspberrypi/linux/rpi-6.1.y/arch/arm/boot/dts/bcm2711-rpi-4-b.dts
 - CM4 DTSI: https://raw.githubusercontent.com/raspberrypi/linux/rpi-6.1.y/arch/arm/boot/dts/bcm2711-rpi-cm4.dtsi
@@ -48,6 +54,7 @@ Sources:
 - btbcm/hci_bcm power logic: https://raw.githubusercontent.com/torvalds/linux/master/drivers/bluetooth/hci_bcm.c
 
 Findings:
+
 - VERIFIED (DTS, 3B+, 4B, CM4): the BT shutdown (BT_REG_ON) is NOT a SoC GPIO. It is firmware expander pin 0, named BT_ON: `shutdown-gpios = <&expgpio 0 GPIO_ACTIVE_HIGH>;` on the `&bt` node. expgpio is `compatible = "raspberrypi,firmware-gpio"` under &firmware, i.e. it is reached through the VideoCore mailbox, not MMIO.
 - VERIFIED: WL_ON is expander pin 1 (reset-gpios of wifi_pwrseq on 4B).
 - VERIFIED (3B+ DTS): expander line 0 = BT_ON, line 1 = WL_ON, line 2 = PWR_LED_R, line 3 = LAN_RUN, line 5 = CAM_GPIO0, line 6 = CAM_GPIO1 (line 7 on 4B is different; the 4B file lists 7 as pwr_led).
@@ -74,6 +81,7 @@ Sources: same DTS files as section 2 (3B+ / 4B / CM4 DTSI), plus firmware mailbo
 Sources: btbcm.c and hci_bcm.c (raw files as above).
 
 Verified order in Linux (bcm_setup + btbcm_initialize):
+
 1. Power on: shutdown high (expander pin 0 on Pi), wait 100-120 ms (usleep_range 100000,120000).
 2. HCI_Reset (HCI_OP_RESET), then msleep(100).
 3. HCI_Read_Local_Version (extract hci_rev / lmp_subver to choose the hcd).
@@ -92,6 +100,7 @@ Verified order in Linux (bcm_setup + btbcm_initialize):
 - Not verified: 0xfc4c and 0xfc4e in source; Write_RAM chunk size; launch-RAM address (both in the hcd's own data, UNVERIFIED).
 
 BD_ADDR:
+
 - VERIFIED (btbcm.c): no BT MAC from firmware in Linux; BD address comes from EFI variable "BDADDR" or the controller's OTP; default invalid address (e.g. aa:aa:aa:aa:aa:aa for BCM43430A1) triggers HCI_QUIRK_INVALID_BDADDR.
 - VERIFIED (firmware wiki): mailbox tag 0x00010003 GET_BOARD_MAC_ADDRESS returns the board (Ethernet/Wi-Fi base) MAC in network byte order. Whether BT uses the same MAC or an OTP value is UNVERIFIED. Board serial: tag 0x00010004.
 - UNVERIFIED: the Linux btbcm OTP read path; the BD_ADDR must be unique to avoid BT conflicts, so BoingTooth can either read the OTP (chip-specific, not verified) or derive from board MAC (UNVERIFIED).

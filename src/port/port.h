@@ -98,6 +98,7 @@ struct PortInfo {
     ULONG hunts;               /* baud hunts started */
     ULONG power_cycles;        /* real power-line cycles */
     ULONG rx_packets;
+    ULONG rx_vendor;           /* H4 packets of the chip's own (diagnostics, fillers), passed over */
     ULONG tx_packets;
     ULONG log_dropped;         /* BTstack log lines dropped by the rate limiter */
     ULONG uptime_ms;           /* port_time_ms() at the last snapshot */

@@ -122,6 +122,9 @@ Paired devices connect again by themselves after a reboot. A keyboard may need a
 `SYS:Prefs/BoingTooth`. **Save** keeps the settings after a reboot (`ENVARC:`); **Use** keeps
 them only until the next reboot.
 
+In the list, connected devices show their signal as one to three bars (weak, fair, good), followed by the
+battery charge if the device reports it.
+
 - **Device...**: settings of the selected device:
   - its alias, and whether it connects automatically and is trusted (trusted devices can send
     files without asking);
@@ -130,14 +133,18 @@ them only until the next reboot.
   - for mice: swap the buttons, invert the wheel;
   - for keyboards: **Ctrl+Alt+Del reboots**. This is on by default: Ctrl + Alt + Del on the
     Bluetooth keyboard reboots the Amiga. Switch it off here if you do not want that;
-  - for headphones: whether they are the default audio output.
+  - for headphones: whether they are the default audio output, and their **Volume**. It is the
+    headphones' own volume, which BoingTooth leaves as it is when they connect; moving the slider
+    changes it at once. The slider is ghosted while the headphones are not connected, and for
+    headphones that cannot be controlled this way: use their buttons or the volume in AHI.
 - **Settings...**: global settings:
   - the Amiga's Bluetooth name, and whether it is visible to other devices at startup and for
     how long;
   - reconnecting paired devices, mouse speed, how pairing is confirmed, audio quality;
   - for troubleshooting: transport, UART speed, task priority, log level, HCI log.
 - **File exchange...**: settings for receiving files: the drawer that receives them, who may
-  send files, the maximum size and the AppIcon. You can also start and stop receiving here.
+  send files, the maximum size and the AppIcon (off by default: a "Bluetooth" icon on
+  Workbench; files dropped on it are sent). You can also start and stop receiving here.
 
 ## Commands
 
@@ -154,7 +161,7 @@ them only until the next reboot.
   `TIMEOUT` seconds, default 15). The other options are for troubleshooting.
 - `STOP` stops Bluetooth.
 - `INFO` shows the Pi model, the chip and its firmware, the Bluetooth address, the UART, the
-  traffic counters, the connections and the paired devices.
+  traffic counters, and the paired devices with the signal of the connected ones.
 - `LOG` shows the log. `SNOOP` records the Bluetooth traffic to a file that Wireshark can open.
 
 Return codes: 0 ok, 5 warning, 10 error, 20 the device cannot be opened.
@@ -172,8 +179,8 @@ Return codes: 0 ok, 5 warning, 10 error, 20 the device cannot be opened.
     Bluetooth" puts the file in the inbox drawer.
   - Trusted devices can send files without asking. For other devices, the Amiga asks you
     first.
-  - On Workbench, `SERVE` adds a **Bluetooth** AppIcon (drop files on it to send them) and two
-    items to the Tools menu. "Send to Bluetooth device..." sends the selected icons; with none
+  - On Workbench, `SERVE` adds a **Bluetooth** menu with two items (on AmigaOS 3.1 they are in
+    the Tools menu). "Send to Bluetooth device..." sends the selected icons; with none
     selected (or with a Workbench replacement such as Directory Opus) it asks for the files.
   - `SERVE` never keeps Bluetooth running: `BoingTooth STOP` still stops Bluetooth. `SERVE`
     then waits, and receives again after the next `BoingTooth START`.
@@ -203,9 +210,12 @@ comments is in [install/btserial.config](install/btserial.config).
   other programs need a commodity such as FreeWheel (Aminet `util/mouse`).
 - **Audio**: only programs that play through AHI. Sound played directly through Paula cannot
   be sent to Bluetooth. Audio arrives 150-250 ms late: fine for music, not for games.
+- **Bluetooth LE keyboards and mice**: when one reconnects, what you type in the first moment is
+  lost while its services are read again. Classic Bluetooth devices that have been connected once
+  work from the first key.
 - **Headset microphone**: telephone quality. While it is in use, playback quality drops too.
 - **Wi-Fi**: Wi-Fi and Bluetooth share the same chip. With a Wi-Fi driver active, audio may
-  stutter.
+  stutter. A 5 GHz network, on the models that have it, leaves the 2.4 GHz band to Bluetooth.
 - **Raspberry Pi 3A+ and WiFiPi.device**: on the 3A+, Wi-Fi and Bluetooth share one power line.
   WiFiPi.device switches that line off and on when it starts, and that stops Bluetooth. The
   package includes a WiFiPi.device without that step (`patches/wifipi/`, based on upstream

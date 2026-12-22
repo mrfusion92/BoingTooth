@@ -12,9 +12,10 @@
 /*
  * Access to Raspberry Pi registers and DMA control blocks from big-endian
  * 68k code. The Pi side is little endian; every multi-byte access swaps.
- * Emu68 maps the peripherals cached: poll status bits and do not rely on
- * write ordering. The 68040 'nop' is a serialising point that Emu68 turns
- * into a bus synchronisation; MMIO_BARRIER() / mmio_barrier() is that point.
+ * Emu68 maps the peripherals as device memory (P1 section 1.2, E1): poll
+ * status bits and do not rely on the order of writes to different blocks.
+ * The 68040 'nop' is a serialising point that Emu68 turns into a bus
+ * synchronisation; MMIO_BARRIER() / mmio_barrier() is that point.
  */
 
 #define MMIO_BARRIER()      __asm__ volatile ("nop" ::: "memory")

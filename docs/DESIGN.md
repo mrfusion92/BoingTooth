@@ -1,14 +1,20 @@
-# BoingTooth — design (phase F2)
+# BoingTooth — design
 
 This file is the **contract** between the work packages. It fixes the architecture, the package
 boundaries, which package owns which files, and the interfaces packages use to talk to each other.
-Each package's detailed design lives in `docs/design/Pn-<name>.md`, written by that package.
-**[design/INTEGRATION.md](design/INTEGRATION.md) is binding over the package designs**: where a
-package design says otherwise, INTEGRATION.md wins (its §1 lists every resolution, §4 the final
-public API, §5 the user's decisions D16–D18).
+Each package's design is in `docs/design/Pn-<name>.md`:
+[P1 hardware](design/P1-hardware.md), [P2 BTstack port](design/P2-btstack-port.md),
+[P3 stack core](design/P3-stack-core.md), [P4 HID and input](design/P4-hid-input.md),
+[P5 serial](design/P5-serial.md), [P6 audio](design/P6-audio.md),
+[P7 device, tools, build](design/P7-device-tools.md), [P8 file exchange](design/P8-obex.md).
 
-Inputs: [STUDY.md](STUDY.md) (decisions in §2, BTstack in §5), [research/](research/), `AGENTS.md`,
-BTstack in `third_party/btstack` (pinned; never modified).
+In all these documents:
+
+- Headers in the code are the reference for names, structures and constants. The documents explain
+  behaviour and reasons and do not repeat the headers.
+- Section numbers are stable, because code comments and other documents refer to them (`P4 §9.2`). A gap
+  in the numbers is a removed section.
+- `Dn` is a decision of [STUDY.md](STUDY.md) §2, `Xn` one of [STUDY-FILES.md](STUDY-FILES.md).
 
 ## 1. Binaries
 
@@ -17,11 +23,11 @@ BTstack in `third_party/btstack` (pinned; never modified).
 | `boingtooth.device` | `DEVS:` | Pi hardware layer, BTstack port, BTstack (HCI, L2CAP, SDP, SM, GATT client, RFCOMM, HID host, HIDS host, A2DP source, AVRCP target, HFP AG), Amiga glue (input injection, gamepads, serial and audio channels), public device API |
 | `boingtooth.audio` | `DEVS:AHI/` | AHI driver: PCM in/out, SBC encoding and mSBC/CVSD coding using BTstack's codec files; talks to `boingtooth.device` only through the public API |
 | `btserial.device` | `DEVS:` | `serial.device`-compatible device on top of RFCOMM/SPP through the public API |
-| `C:BTObex` | `C:` | OBEX file exchange (Object Push, receive and send; FTP studied but deferred) on top of RFCOMM channels through the public API; compiles BTstack's OBEX parser/builder (second cycle, [STUDY-FILES.md](STUDY-FILES.md), [design/P8-obex.md](design/P8-obex.md)) |
+| `C:BTObex` | `C:` | OBEX file exchange (Object Push, receive and send; no FTP, X14) on top of RFCOMM channels through the public API; compiles BTstack's OBEX parser/builder ([STUDY-FILES.md](STUDY-FILES.md)) |
 | `C:BoingTooth` | `C:` | `START` (from `S:User-Startup`), `STOP`, `INFO`, `LOG`, `SNOOP` |
 | `BoingTooth` (prefs) | `SYS:Prefs/` | GadTools preferences: search, pair, forget, per-device settings, gamepad patch on/off |
 | AHI mode file | `DEVS:AudioModes/` | `boingtooth.audio` modes |
-| Firmware | `DEVS:Firmware/BoingTooth/` | `.hcd` files (subject to the EULA, STUDY §9.8) |
+| Firmware | `DEVS:Firmware/BoingTooth/` | `.hcd` files (subject to the EULA, STUDY D7) |
 | Installer | — | Amiga `Installer` script, adds the `S:User-Startup` line, ships BTstack's `LICENSE` |
 
 ## 2. Run-time model
@@ -77,12 +83,13 @@ BTstack in `third_party/btstack` (pinned; never modified).
 
   Run-time commands (`SETNAME`, `SETSCAN`, `PADPATCH`, `SNOOP`) do not persist anything.
 - **Naming:** functions `pkg_verb_noun` with the package prefix (§4); public symbols prefixed `BT`.
+- **Strings** in the public API are ISO-8859-1, NUL-terminated. Only P3 converts to and from UTF-8.
+- **Shared globals:** P7 defines `SysBase`, `DOSBase`, `UtilityBase` and `TimerBase` once for the device.
+  `btserial.device` and `boingtooth.audio` are separate binaries with their own.
 
 ## 4. Work packages
 
-Each package owns its files exclusively. No package edits another's files or anything in
-`third_party/btstack`. Needs not covered here go in the package design's "Requirements on other
-packages"; the integrator resolves them in this contract.
+Each package owns its files. Nothing in `third_party/btstack` is ever edited.
 
 | Pkg | Name | Prefix | Owns | Depends on |
 |---|---|---|---|---|
@@ -92,7 +99,7 @@ packages"; the integrator resolves them in this contract.
 | P4 | HID and input | `hid_`, `inp_`, `pad_` | `src/hid/`, `src/input/` | P3, BTstack |
 | P5 | Serial | `ser_` | `src/serial/`, `btserial/` | P3, BTstack, public API |
 | P6 | Audio | `aud_` | `src/audio/`, `ahi/` | P3, P2 (SCO), BTstack, public API |
-| P8 | File exchange (second cycle) | `obx_` | `obex/` | public API, `tools/btclient.c` (unchanged), BTstack OBEX files, common |
+| P8 | File exchange | `obx_` | `obex/` | public API, `tools/btclient.c`, BTstack OBEX files, common |
 | P7 | Device, tools, build | `dev_`, `cfg_` | `src/device/`, `src/common/`, `include/`, `tools/`, `prefs/`, `install/`, `CMakeLists.txt`, `cmake/`, `.github/`, `LICENSE`, `README.md` | hosts all |
 
 ## 5. Public device API (`include/devices/boingtooth.h`, written by P7)
@@ -109,20 +116,19 @@ assigned by P7; semantics are fixed here:
 | Pairing UI | pairing requests arrive as events; `BTCMD_PAIRREPLY` answers | P3 |
 | Events | `BTCMD_WAITEVENT` | P7 queues; packages post with `dev_post_event` |
 | Gamepads | `BTCMD_PADREAD` (quick), `BTCMD_PADPATCH` | P4 |
-| Serial | `BTCMD_RFCOPEN`, `BTCMD_RFCCLOSE`, `BTCMD_RFCSETPARAMS` (actions, status, change wait), `BTCMD_RFCSERVICE` (claim the OPP server channel, second cycle), `CMD_READ`/`CMD_WRITE` on an RFCOMM handle | P5 |
-| Audio | `BTCMD_STREAMOPEN`, `BTCMD_STREAMWRITE`, `BTCMD_STREAMREAD`, `BTCMD_STREAMCTRL`, `BTCMD_STREAMCLOSE` | P6 |
+| Serial | `BTCMD_RFCOPEN`, `BTCMD_RFCCLOSE`, `BTCMD_RFCSETPARAMS` (actions, status, change wait), `BTCMD_RFCSERVICE` (claim the OPP server channel), `CMD_READ`/`CMD_WRITE` on an RFCOMM handle | P5 |
+| Audio | `BTCMD_STREAMOPEN`, `BTCMD_STREAMWRITE`, `BTCMD_STREAMREAD`, `BTCMD_STREAMCTRL`, `BTCMD_STREAMCLOSE`, `BTCMD_VOLUME` (headphone volume, no stream handle needed) | P6 |
 | Diagnostics | `BTCMD_LOGREAD` (quick), `BTCMD_SNOOP` | P7 (snoop through `port_snoop`) |
 
-Command numbers, argument fields, structures, events and error codes are listed in
-`docs/design/INTEGRATION.md` §4. P7 writes the header from it. Every command is served by exactly
-one package.
+The header is the reference for command numbers, arguments, structures, events and error codes. Every
+command is served by exactly one package.
 
 ## 6. Internal interfaces
 
-Providers write these headers in F3. Names and meaning are fixed here; argument details may be
-refined by the provider without changing meaning.
+The headers named here are the reference for the prototypes; this section fixes who offers what to whom.
 
 ### 6.1 P1 → P2 (`src/hw/hw.h`)
+
 - `BTErr hw_init(void)` — locate peripherals (device tree, per-model fallback), select transport: DMA, then interrupts by SoC (legacy controller on BCM2837, GIC-400 via `gic400.library` on BCM2711, STUDY D16), polling as fallback.
 - `BTErr hw_power(BOOL on)`, `BOOL hw_power_shared(void)` — chip power line, shared-line rules (STUDY §4.2).
 - `BTErr hw_uart_open(ULONG baud)`, `BTErr hw_uart_set_baud(ULONG baud)`, `void hw_uart_close(void)`.
@@ -137,6 +143,7 @@ refined by the provider without changing meaning.
   while SCO is active). `hw_init` reads no settings.
 
 ### 6.2 P2 → P3/P6/P7 (`src/port/port.h`)
+
 - `BTErr port_init(void)` — run loop, UART driver, `hci_init` with H4 transport and the Broadcom
   chipset driver, firmware lookup in `DEVS:Firmware/BoingTooth/`, BD_ADDR handling, TLV and
   `hci_dump` back ends. Does not power on.
@@ -151,6 +158,7 @@ refined by the provider without changing meaning.
 - P2 serves no device command.
 
 ### 6.3 P3 → P4/P5/P6/P7 (`src/core/core.h`)
+
 - `BTErr core_init(void)` — `l2cap_init`, `sdp_init`, `sm_init`, `rfcomm_init`, `gatt_client_init`,
   LE device DB on TLV, GAP defaults (name, class of device, SSP, IO capabilities, scan modes),
   then powers on. Called after `port_init`, before profile packages' init.
@@ -161,19 +169,20 @@ refined by the provider without changing meaning.
   `core_profile_enable()` switches a profile's SDP records on or off. Controller functions
   (`core_power`, `core_set_name`, `core_set_scan`, `core_get_info`) are called by P7's dispatch.
   RFCOMM server channels: `CORE_RFCOMM_CHANNEL_SPP` 1, `CORE_RFCOMM_CHANNEL_HFP_AG` 2,
-  `CORE_RFCOMM_CHANNEL_OPP` 3 (P5, second cycle; 4 reserved for FTP). Every SDP
+  `CORE_RFCOMM_CHANNEL_OPP` 3 (P5; 4 reserved for FTP). Every SDP
   client query starts from `sdp_client_register_query_callback`.
 - Device records (name, address, type, paired, trusted, profiles, per-device settings) and the
   auto-reconnect policy.
 - Pairing: turns BTstack SSP/SM events into public pairing events and applies `BTCMD_PAIRREPLY`.
 
 ### 6.4 P2 → P6 SCO, P6 ↔ `boingtooth.audio`
+
 - SCO packets pass through HCI (`ENABLE_SCO_OVER_HCI`). P6 registers the only
   `hci_register_sco_packet_handler` and moves the packets to and from the stream commands. Frame
-  formats (`BTAudioChunk`, `BTScoRecord`, CVSD little-endian PCM, mSBC H2 frames) are P6's, as
-  listed in INTEGRATION §4.
+  formats (`BTAudioChunk`, `BTScoRecord`, CVSD little-endian PCM, mSBC H2 frames) are P6's.
 
 ### 6.5 Device dispatch (`src/device/dispatch.h`, P7)
+
 - `struct DevHandler { UWORD dh_Command; UWORD dh_Flags; DevCmdFn dh_Fn; DevAbortFn dh_Abort; }`,
   with flags `DHF_QUICK`, `DHF_READY` and `DHF_ANY`, and terminated by `{ 0 }`.
 - Handlers return `BT_OK`, `BTERR_*` or `DEV_HELD`. A held request ends with `dev_reply(io, err)`;
@@ -184,13 +193,3 @@ refined by the provider without changing meaning.
   hid (P4), ser (P5) and aud (P6); P1 and P2 export no handlers.
 - Events: `dev_event_init`, `dev_event_addr`, `dev_post_event`, `dev_post_state`,
   `dev_post_error`, `dev_report_fatal`. Opener identity: `dev_opener(io)`.
-
-## 7. Phases inside the packages
-
-- **F2 (now):** each package writes `docs/design/Pn-<name>.md`: every file and function, data
-  structures, state machines, which BTstack APIs it uses (with file names in
-  `third_party/btstack/src`), timing, error handling, F5 test points on a Pi 3A+, "Requirements on
-  other packages", "Contract issues".
-- **F3:** headers. P7 first (`src/common/`, public header), then the others.
-- **F4:** `.c` files, in dependency order (Sonnet agents).
-- The integrator reviews every design for conflicts with this contract before F3.

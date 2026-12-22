@@ -10,6 +10,7 @@ set(CORE_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/core_store.c
     ${CMAKE_CURRENT_LIST_DIR}/core_pair.c
     ${CMAKE_CURRENT_LIST_DIR}/core_conn.c
+    ${CMAKE_CURRENT_LIST_DIR}/core_signal.c
     ${CMAKE_CURRENT_LIST_DIR}/core_prof.c
     ${CMAKE_CURRENT_LIST_DIR}/core_cmd.c
     ${CMAKE_CURRENT_LIST_DIR}/core_util.c

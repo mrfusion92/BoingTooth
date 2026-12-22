@@ -437,6 +437,7 @@ LONG aud_cmd_ctrl(struct IOBTReq *io)
     case BTSCTL_REPORTSTATS:
         AUD_LOG(BTLOG_INFO, "client: load %lu permille, %lu underruns",
                 (unsigned long)((ULONG)c->bsc_Value >> 16), (unsigned long)((ULONG)c->bsc_Value & 0xFFFF));
+        aud_a2dp_log_stats();
         return BT_OK;
 
     default:
@@ -471,6 +472,35 @@ static void aud_close_slot(UBYTE slot, BOOL reply)
     s->state = BTSS_CLOSED;
     aud_post_stream_state(slot, BT_OK);
     aud_slot_free(slot);
+}
+
+/* BTCMD_VOLUME: the volume of the connected A2DP sink, for any opener. No
+   stream handle: that one belongs to whoever plays (the AHI driver). */
+LONG aud_cmd_volume(struct IOBTReq *io)
+{
+    static const UBYTE none[6];
+
+    if (io->iobt_Arg1 != BTVOL_GET && io->iobt_Arg1 != BTVOL_SET)
+        return BTERR_BADPARAM;
+    if (io->iobt_Arg1 == BTVOL_SET && io->iobt_Arg2 > BTVOL_MAX)
+        return BTERR_BADPARAM;
+    if (aud_a2dp.a2dp_cid == 0 ||
+        (memcmp(io->iobt_Addr, none, 6) != 0 && bd_addr_cmp(io->iobt_Addr, aud_a2dp.addr) != 0))
+        return BTERR_NOTCONNECTED;
+    /* Without absolute volume there is nothing to read or set. Scaling the
+       samples instead is up to the player: AHI's own volume does that. */
+    if (!aud_a2dp.abs_volume_supported)
+        return BTERR_UNSUPPORTED;
+    if (io->iobt_Arg1 == BTVOL_SET &&
+        ((UBYTE)io->iobt_Arg2 != aud_a2dp.volume || aud_a2dp.volume_want != AUD_VOLUME_NONE)) {
+        aud_a2dp_set_volume((UBYTE)io->iobt_Arg2);
+        aud_post_volume(AUD_SLOT_A2DP, 0, aud_a2dp.volume, BTVOL_MAX);
+        aud_stream_wake_waiters(AUD_SLOT_A2DP);
+    }
+    io->iobt_Arg2 = aud_a2dp.volume;
+    memcpy(io->iobt_Addr, aud_a2dp.addr, 6);
+    io->iobt_AddrType = BTADDR_CLASSIC;
+    return BT_OK;
 }
 
 LONG aud_cmd_close(struct IOBTReq *io)
@@ -585,5 +615,6 @@ const struct DevHandler aud_dev_handlers[] = {
     { BTCMD_STREAMREAD,  DHF_READY, aud_cmd_read,  aud_abort },
     { BTCMD_STREAMCTRL,  DHF_READY, aud_cmd_ctrl,  aud_abort },
     { BTCMD_STREAMCLOSE, 0,         aud_cmd_close, aud_abort },
+    { BTCMD_VOLUME,      DHF_READY, aud_cmd_volume, NULL },
     { 0, 0, NULL, NULL }
 };

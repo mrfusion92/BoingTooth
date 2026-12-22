@@ -142,7 +142,8 @@
     (askbool
         (prompt "Start the file exchange at boot?\n\n"
                 "Then phones and computers can send files to the Amiga whenever Bluetooth "
-                "runs, and files can be dropped on the \"Bluetooth\" icon on Workbench.")
+                "runs, and files can be sent from the \"Bluetooth\" menu of Workbench "
+                "(AmigaOS 3.1: Tools menu).")
         (help "The line \"Run >NIL: Stack 16384 + C:BTObex SERVE\" is added to "
               "S:User-Startup with the BoingTooth line. BTObex SERVE never keeps Bluetooth "
               "running: BoingTooth STOP still stops it.")

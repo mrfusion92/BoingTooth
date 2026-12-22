@@ -12,5 +12,6 @@ set(HID_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/hid_desc.c
     ${CMAKE_CURRENT_LIST_DIR}/hid_report.c
     ${CMAKE_CURRENT_LIST_DIR}/hid_quirks.c
+    ${CMAKE_CURRENT_LIST_DIR}/hid_cache.c
     ${CMAKE_CURRENT_LIST_DIR}/hid_out.c
 )

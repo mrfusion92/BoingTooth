@@ -103,14 +103,19 @@ static void sort_list(void)
 void dl_format(struct DLEntry *e)
 {
     const char *state = is_connected(e) ? "Connected" : (is_paired(e) ? "Paired" : "Found");
+    static const char *const bars[] = { "   ", "|  ", "|| ", "|||" };    /* BTSIGNAL_* */
     char extra[12];
     char name[25];
     int i;
 
     extra[0] = 0;
     if (is_connected(e) || is_paired(e)) {
+        const char *sig = bars[is_connected(e) && e->de_Signal <= BTSIGNAL_GOOD ? e->de_Signal : 0];
+
         if (e->de_Battery != 0xFF)
-            snprintf(extra, sizeof(extra), "%u%%", (unsigned)e->de_Battery);
+            snprintf(extra, sizeof(extra), "%s %3u%%", sig, (unsigned)e->de_Battery);
+        else
+            snprintf(extra, sizeof(extra), "%s", sig);
     } else if (e->de_Rssi != 127) {
         snprintf(extra, sizeof(extra), "%ddBm", (int)e->de_Rssi);
     }
@@ -233,6 +238,7 @@ void dl_update_from_list(const struct BTDeviceInfo *info, ULONG n)
         e->de_Handle = info[i].bd_Handle;
         e->de_Rssi = info[i].bd_Rssi;
         e->de_Battery = info[i].bd_Battery;
+        e->de_Signal = info[i].bd_Signal;
         e->de_Config = info[i].bd_Config;
         e->de_Name[0] = 0;
         set_name(e, info[i].bd_Name);
@@ -284,6 +290,7 @@ void dl_on_event(const struct BTEvent *ev)
     case BTEV_PROFILE_UP:
     case BTEV_PROFILE_DOWN:
     case BTEV_BATTERY:
+    case BTEV_SIGNAL:
         add = FALSE;
         break;
     default:
@@ -327,6 +334,7 @@ void dl_on_event(const struct BTEvent *ev)
         w.de_Flags &= (UWORD)~BTDF_CONNECTED;
         w.de_Handle = BT_NO_HANDLE;
         w.de_Active = 0;
+        w.de_Signal = BTSIGNAL_UNKNOWN;
         break;
     case BTEV_PROFILE_UP:
     case BTEV_PROFILE_DOWN:
@@ -339,6 +347,9 @@ void dl_on_event(const struct BTEvent *ev)
         break;
     case BTEV_BATTERY:
         w.de_Battery = ev->be_U.Battery.Percent;
+        break;
+    case BTEV_SIGNAL:
+        w.de_Signal = ev->be_U.Signal.Level;
         break;
     default:
         return;

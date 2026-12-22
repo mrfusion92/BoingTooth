@@ -1,6 +1,12 @@
 # BoingTooth research: 68k driver access to Pi peripherals under Emu68 / PiStorm
 
+> Notes from before the code was written; kept for the sources. Where they differ from the design,
+> [P1](../design/P1-hardware.md) and the code decide. Superseded: the "cached" mapping of the peripherals
+> (sections 0 and 1.4) is only the first boot-time map; Emu68 maps the `/soc` ranges again as device memory
+> (P1 §1.2, source E1).
+
 Scope: read-only investigation. Sources:
+
 - Local Emu68 checkout (HEAD `9a0a032`). All `src/...` paths below are relative to it.
 - Emu68-tools (public, `michalsc/Emu68-tools`, commit `fba8e51`). Its submodules were cloned (depth 1); paths below with `sub/...` refer to those submodule checkouts. `Emu68-tools-old` is the predecessor repo, also cloned there (it holds the sdcard/brcm-sdhc driver source and the 68040/cache helpers, which the new repo does not contain).
 - aga-storm and RGB2RTG were NOT read.
@@ -135,6 +141,7 @@ Resource name `mailbox.resource`, base `_MailboxBase`. Source of the prototypes:
 ### 2.2 Property-tag mechanics (`RawCommand`)
 
 `sub/mailbox.resource/src/rawcommand.c`:
+
 - `command[0]` = total length in bytes (including header). Words are big endian in the caller's buffer; each word is converted with `LE32` into the request buffer (`:28`).
 - Max 480 words (`:17-20`), otherwise `command[0] = 0xFFFFFFFF`.
 - Semaphore: `ObtainSemaphore(&mb_Lock)` (`:24`).
@@ -164,6 +171,7 @@ Note: the GPIO-state tag wants `128 + gpio`. Tag IDs seen in the repos: `0x00030
 ### 2.3 Polling and timeouts
 
 `sub/mailbox.resource/src/mbox.c`:
+
 - `MBOX_TX_FULL = 1<<31`, `MBOX_RX_EMPTY = 1<<30`, `MBOX_CHANMASK = 0xF` (`:10-12` approx).
 - Status at `mb+0x18`, write at `mb+0x20`, read at `mb+0x00`.
 - Timeout: 3,000,000 µs measured on `0xF2003004` (`mbox.c:22,32`). Both send and receive are polled, not interrupt-driven.
@@ -211,6 +219,7 @@ Recommendation for BoingTooth: poll PL011 FR (TXFF/RXFE) with the timer-based ti
 ### 4.1 What Emu68 writes on PiStorm builds
 
 PiStorm Pi3 and Pi4 bus code (`src/pistorm/ps_protocol.c`):
+
 - Pin map: `ps_protocol.c:136-165` (PIN_D(x)=8+x, PIN_A(x)=24+x, PIN_RD 6, PIN_WR 7, PIN_RESET 5, PIN_TXN 3, PIN_IPL0-2 = 0..2, **SER_OUT_BIT 5 (debug, `:141`)**, **SER_OUT_CLK 27 (debug, `:146`)**, **PIN_RGMII_MDIO 28 (`:149`)**, **PIN_RGMII_MDC 29 (`:150`)**, PIN_CSI 27, PIN_CCK 22, PIN_CBUS0/1/2 14/15/18, PIN_CDI0 10 etc.).
 - Function-select words: `ps_protocol.c:167-181` `GPFSEL0_INPUT_PI3`, `GPFSEL1_*`, `GPFSEL2_*`, and the `_PI4` variants. **Only GPFSEL0, GPFSEL1, GPFSEL2 are ever defined or written.** Pi4 uses `PF(AF5, PIN_RGMII_MDC/MDIO)` in GPFSEL2 (`ps_protocol.c:177,181`) → GPIO 28/29 are set to ALT5 on Pi4.
 - Writes: `ps_protocol.c:258-267` (`GPIO->GPFSEL0..2 = INPUT[]/OUTPUT[]`), `:420-422` (CRESET/CBUS setup, `GPFSEL0..2` again, labelled "GPIO 0..9", "GPIO 10..19").
@@ -218,6 +227,7 @@ PiStorm Pi3 and Pi4 bus code (`src/pistorm/ps_protocol.c`):
 - Pi4 pull-up/down: `ps_protocol.c` struct includes `GPIO_PUP_PDN_CNTRL_REG0..3`, but the code does not write them (grep finds only the declaration). Leave them to BoingTooth.
 
 ps_classic_protocol.c (PiStorm-classic, used on Pi3/Pi4 PiStorm-classic):
+
 - `ps_classic_protocol.c:21-30`: `gpfsel0/1/2` (+ `_o` copies). `:352-370` `OUTPUT[0..2]` / `INPUT[0..2]` only. `:375-377` writes `gpio+0,+1,+2`. Set/clear use `gpio+7` and `gpio+10` with `TXD_BIT (1<<26)` (`:98`) and `FS_*` bits 25-27 (`:138-140`). **Nothing above GPIO 29.** `gpio+3`..`gpio+6` (GPFSEL3..GPFSEL6) are never indexed.
 
 `src/pistorm/cpld.c` (PiStorm classic programming via GPIO 20-29, `:58-63`, `:416`, `:429`): GPIO 20-29 only.
@@ -306,6 +316,7 @@ Two packaging models are used:
 - Emu68 itself has a PL011 driver for its own debug output on non-PiStorm builds (`src/raspi/support_rpi.c:507-550`, `putByte` at `:113-126`). That is a reference for PL011 init sequence (disable, flush, baud via `get_clock_rate(2)`, LCRH 8N1+FIFO, enable TX/RX), but it is ARM code (AArch64 build) and must not be copied verbatim. It is only a register-sequence reference.
 
 Suggested PL011 init sequence (from `support_rpi.c:517-543`, translated to 68k):
+
 1. `CR = 0` (disable UART).
 2. Select ALT3 on GPIO 30-33 in GPFSEL3 (read-modify-write, bits 0-11 for pins 30-33; see 4.4 for the corrected encoding).
 3. Clear pending interrupts: `ICR = PL011_ICR_FLAGS` (`support_rpi.c:537`; flags defined at `:460`).

@@ -1,13 +1,11 @@
 # P8 — File exchange (`C:BTObex`, OBEX Object Push)
 
-Status: F2' design (second cycle). **Scope: OPP only (X14).** FTP was designed too and is kept in
-Appendix A for a later cycle; it is not implemented now. Decisions X0–X14: [../STUDY-FILES.md](../STUDY-FILES.md),
-approved 2026-12-10. Contract: [../DESIGN.md](../DESIGN.md) and
-[INTEGRATION.md](INTEGRATION.md) §7, which is binding over this file. Device side:
-[P5-serial.md](P5-serial.md) §16.
+**Scope: OPP only (X14).** FTP was designed too; the design is kept in Appendix A and is not implemented.
+Decisions X0–X15: [STUDY-FILES.md](../STUDY-FILES.md). Device side: [P5-serial.md](P5-serial.md) §16;
+settings in the preferences: [P7-device-tools.md](P7-device-tools.md) §16.
 
-Owner of `obex/`. Function prefix `obx_`. BTstack references are to `third_party/btstack/src/` at
-the pinned commit `808474196`, never modified.
+Owner of `obex/`. Function prefix `obx_`. `obex/obex.h` is the reference for structures, constants and
+prototypes. BTstack's OBEX parser and message builder come from `third_party/btstack/src/`, never modified.
 
 ---
 
@@ -18,9 +16,9 @@ the pinned commit `808474196`, never modified.
 
 - **OPP server**: receives objects pushed by phones and PCs into the inbox (accept policy, names,
   dates, `.part` files).
-- **OPP client**: pushes files to a device (Shell, AppIcon, Tools menu).
-- **Workbench**: AppIcon, two Tools-menu items, accept requester, progress windows, device
-  chooser, settings window.
+- **OPP client**: pushes files to a device (Shell, Workbench menu, AppIcon).
+- **Workbench**: two menu items, an optional AppIcon, accept requester, progress windows, device
+  chooser. The settings window is in the preferences program (X15).
 
 Not included: FTP server and client (X14, Appendix A); (X9) GOEP 2.0/L2CAP/SRM, OBEX authentication, PBAP, MAP, BIP, IrMC, business-card
 pull/exchange, more than one incoming session per service.
@@ -40,7 +38,7 @@ pull/exchange, more than one incoming session per service.
 | `obex/obx_fs.c` | inbox, `.part` files, unique names, free space |
 | `obex/obx_ui.c` | accept requester, progress windows, device chooser, error requesters |
 | `obex/obx_wb.c` | AppIcon, AppMenuItems, AppMessages, send queue |
-| `obex/obx_prefs.c` | `BTObex.prefs` load/save, settings window |
+| `tools/obxprefs.[ch]` | settings file and messages, shared with the preferences (P7 §16.2) |
 | `obex/sources.cmake` | `OBX_SOURCES`, `OBX_BTSTACK_SOURCES`, `OBX_INCLUDE_DIRS` |
 | `obex/BTObex.info` | tool icon, also the AppIcon image |
 
@@ -56,8 +54,8 @@ pull/exchange, more than one incoming session per service.
 - Memory per session: 16 KB output packet + 4 KB read buffer + 8 KB file buffer + 512 bytes of
   header buffers ≈ 29 KB; at most 2 sessions (one incoming, one outgoing) ≈ 58 KB.
 - Libraries: `dos` 37, `utility` 37 (startup), `intuition` 37, `gadtools` 37, `graphics` 37,
-  `workbench` 37 and `icon` 37 (AppIcon; optional: without them no Workbench integration), `asl`
-  37 (settings window only), `locale` 38 (optional: GMT offset for `Z` times).
+  `workbench` 37 and `icon` 37 (optional: without `workbench` no Workbench integration, without `icon` no AppIcon), `locale` 38
+  (optional: GMT offset for `Z` times).
 
 ## 4. Device usage (`obx_dev.c`)
 
@@ -82,109 +80,39 @@ whole life:
 
 ### 4.2 Requests
 
-```c
-struct ObxReq {                    /* CreateIORequest(port, sizeof(struct ObxReq)) */
-    struct IOBTReq io;
-    UBYTE  kind;                   /* OBX_RQ_* */
-    UBYTE  busy;                   /* sent, not yet replied */
-    UWORD  pad;
-    APTR   owner;                  /* struct ObxSession *, struct ObxListen *, ... */
-};
-#define OBX_RQ_EVENT   1           /* WAITEVENT (BTEVM_STATE) */
-#define OBX_RQ_LISTEN  2           /* RFCOPEN listen */
-#define OBX_RQ_OPEN    3           /* RFCOPEN connect */
-#define OBX_RQ_READ    4
-#define OBX_RQ_WRITE   5
-#define OBX_RQ_CLOSE   6           /* RFCCLOSE */
-#define OBX_RQ_SYNC    7           /* DoIO commands */
-```
+- All requests share **one reply port** (`obx_g.devport`); each `struct ObxReq` has a kind (`OBX_RQ_*`), a
+  busy flag and its owner. Clones copy `io_Device` and `io_Unit` from the opener's base request, as
+  `btc_clone()` does, but with our port and size.
+- `obx_dev_dispatch()` (event loop) takes the replies and calls the owner's handler by kind.
 
-- All requests share **one reply port** (`obx_g.devport`); clones copy `io_Device`
-  and `io_Unit` from the opener's base request (the same as `btc_clone()`, done here so that the
-  reply port and size are ours; `tools/btclient.c` is not changed).
-- `struct ObxReq *obx_req_new(struct IOBTReq *base, UBYTE kind, APTR owner)`,
-  `void obx_req_free(struct ObxReq *)` (aborts and waits if busy),
-  `void obx_req_send(struct ObxReq *)` (`SendIO`, `busy = 1`),
-  `BYTE obx_req_do(struct ObxReq *, UWORD cmd, APTR data, ULONG len)` (sync),
-  `void obx_dev_dispatch(void)` (event loop: `GetMsg` on the port, `busy = 0`, calls the owner's
-  handler by `kind`).
+### 4.3 Claim, listener, connections
 
-### 4.3 Functions
-
-| Function | Behaviour |
-|---|---|
-| `BOOL obx_dev_init(BOOL serve)` | creates the port; opens the device: `serve` → `BTOPF_WEAK` (§4.1), else a normal opener; `serve` also posts `WAITEVENT` (8-event buffer) when the stack runs |
-| `void obx_dev_exit(void)` | ends everything, aborts and waits for every request, closes the opener, deletes the port |
-| `void obx_dev_state(UBYTE run, UBYTE ctrl)` | §4.1 transitions, from `BTEV_STATE` or from the `GETINFO` poll |
-| `void obx_dev_poll(APTR)` | timer callback while stopped: `GETINFO`, then `obx_dev_state` |
-| `BTErr obx_dev_claim(BOOL on)` | `BTCMD_RFCSERVICE` with `BTRFC_SERVER_OPP` (sync); logs `BTERR_INUSE` as "another program receives files" |
-| `void obx_dev_apply_prefs(void)` | claims/releases OPP (`ACCEPT != NEVER`) and posts/withdraws the listener to match; called after load and after *Use/Save* |
-| `void obx_listen_post(void)` | `RFCOPEN` with `BTRFCF_LISTEN | BTRFCF_SERVER | BTRFCF_ANYADDR`, `ro_Channel = BTRFC_SERVER_OPP`, `ro_RxBufSize = 32768`, `ro_Timeout = 0` |
-| `void obx_listen_done(struct ObxReq *)` | success → `obx_session_new(OBX_ROLE_SERVER, handle, addr)`; **no new listener until that session ends** (X9); `BTERR_ABORTED`/`STOPPED` → nothing; other errors → log, re-post after 2 s |
-| `BTErr obx_dev_connect(const UBYTE addr[6], struct ObxSession *s)` | `RFCOPEN` connect, `ro_Uuid16 = 0x1105`, `ro_Channel = 0`, `ro_RxBufSize = 32768`, `ro_Timeout = 30000` |
-| `LONG obx_dev_paired(struct BTDeviceInfo **out)` | `LISTPAIRED` (`BTLISTF_PAIRED`) into an allocated array (grows from 16 entries), returns the count or −1 |
-| `BOOL obx_dev_trusted(const UBYTE addr[6], char *name, ULONG len)` | looks the address up in a fresh `LISTPAIRED`: `BTDF_TRUSTED`; fills the display name (alias, else name, else the address) |
-| `BOOL obx_dev_resolve(const char *to, UBYTE addr[6], char *name, ULONG len)` | `TO`: address (`btc_straddr`), else case-insensitive prefix of alias or name among paired devices; ambiguous prefix → FALSE with "ambiguous" message listing the matches |
+- **Claim:** `BTCMD_RFCSERVICE` with `BTRFC_SERVER_OPP`; `BTERR_INUSE` is logged as "another program
+  receives files". `obx_dev_apply_prefs()` claims (`ACCEPT` other than `NEVER`) or releases and posts or
+  withdraws the listener to match.
+- **Listener:** `RFCOPEN` with `BTRFCF_LISTEN | BTRFCF_SERVER | BTRFCF_ANYADDR`. While an incoming session
+  runs there is **no new listener** (X9). `ABORTED`/`STOPPED` → nothing; other errors → again after 2 s.
+- **Connect:** `RFCOPEN`, UUID 0x1105, channel 0 (asks SDP), 30 s, 32 KB receive ring.
+- **Trusted:** a fresh `LISTPAIRED` and `BTDF_TRUSTED`. The display name is alias, else name, else address.
+- **`TO`:** an address, else a case-insensitive prefix of alias or name among the paired devices; an
+  ambiguous prefix is an error that lists the matches.
 
 ## 5. Event loop (`obx_loop.c`)
 
-```c
-ULONG obx_loop_run(ULONG extra_sigs, BOOL (*idle)(void));
-```
+`obx_loop_run()` waits on the device reply port, the public port (`SERVE`), the AppMessage port, one shared
+IDCMP port for all windows, the requesters, the timer port and Ctrl-C, and dispatches them in that order.
+`idle()` decides whether to go on: Shell commands return FALSE when their job is finished.
 
-`Wait()` on: `devport`, the public port (`SERVE`), AppMessage port, IDCMP port of the windows
-(one shared `UserPort`, windows opened with `IDCMP` 0 then `ModifyIDCMP`), the requester's
-signals, the timer port, `SIGBREAKF_CTRL_C`. After each wake-up: dispatch device replies, then
-public-port messages, AppMessages, IntuiMessages, requester, timers. `idle()` decides whether to
-go on (Shell commands return FALSE when their job is finished).
-
-Timers: one `timer.device` `UNIT_VBLANK` request, a list of `struct ObxTimer { struct MinNode;
-ULONG due_ticks; void (*fn)(APTR); APTR arg; }` sorted by due time; `obx_timer_set(t, ms)`,
-`obx_timer_stop(t)`. Granularity 1/50 s is enough (timeouts in seconds, progress updates).
+Timers: one `timer.device` `UNIT_VBLANK` request and a sorted list of `struct ObxTimer`.
 
 ## 6. OBEX session engine (`obx_session.c`)
 
-### 6.1 Structure
+### 6.1 Session
 
-```c
-struct ObxSession {
-    struct MinNode node;
-    UBYTE   role;                  /* OBX_ROLE_SERVER / OBX_ROLE_CLIENT */
-    UBYTE   state;                 /* OBX_SS_* */
-    UBYTE   end_reason;            /* OBX_END_* */
-    UWORD   handle;                /* RFCOMM handle */
-    UBYTE   addr[6];
-    char    peer[64];              /* display name, Latin-1 */
-    UWORD   peer_max;              /* peer's max OBEX packet (>= 255) */
-    UWORD   pad;
-    obex_parser_t parser;
-    UBYTE   req_opcode;            /* request being parsed (server) / sent (client) */
-    UBYTE   final;                 /* final bit of the request being parsed */
-    UBYTE   resp_code;             /* response being parsed (client) */
-    UBYTE   held;                  /* server: response delayed (accept requester) */
-    struct ObxHeaders hdr;         /* headers of the current packet (6.3) */
-    struct ObxReq *rd, *wr, *open, *close;
-    UBYTE  *rbuf;                  /* 4096 */
-    UBYTE  *obuf;                  /* OBX_MAX_PACKET */
-    UWORD   olen;
-    struct ObxTimer idle;          /* OBX_IDLE_S */
-    struct ObxXfer *xfer;          /* current object transfer, NULL none */
-    const struct ObxOps *ops;      /* OPP server or client callbacks */
-    APTR    job;                   /* client: the job that owns the session */
-};
-
-#define OBX_MAX_PACKET   16384     /* offered in CONNECT; we never send more than min(ours, peer_max) */
-#define OBX_IDLE_S       60
-#define OBX_OBEX_VERSION 0x10      /* OBEX 1.0, as OPP 1.1 expects */
-```
-
-States `OBX_SS_*`: `OPENING` (client RFCOPEN running), `CONNECTING` (client: CONNECT sent),
-`IDLE` (connected, no operation), `OP` (operation running), `DISCONNECTING` (DISCONNECT sent),
-`CLOSING` (RFCCLOSE sent), `DEAD` (to free).
-
-End reasons `OBX_END_*`: `DONE`, `REMOTE` (remote disconnected), `ABORTED` (user cancel),
-`TIMEOUT`, `PROTOCOL` (bad packet), `REFUSED` (CONNECT refused), `STOPPED` (stack stop),
-`IOERR` (device error), `NOMEM`.
+`struct ObxSession` holds one RFCOMM handle, its parser, the headers of the current packet, the buffers and
+the current transfer (`struct ObxXfer`). `OBX_SS_*` are its states, `OBX_END_*` the reasons why it ended.
+Our packet limit is 16 KB (`OBX_MAX_PACKET`); we never send more than the peer's limit. OBEX version 1.0,
+as OPP 1.1 expects. A session without traffic ends after 60 s.
 
 ### 6.2 Data path
 
@@ -297,21 +225,6 @@ received before the accept decision, ≤ 16 KB), `char name[108]` (display).
 
 ### 7.2 Client (job `OBX_JOB_SEND`)
 
-```c
-struct ObxJob {
-    struct MinNode node;
-    UBYTE  type;                   /* OBX_JOB_SEND (the only job of this cycle) */
-    UBYTE  pad;
-    UBYTE  ui;                     /* OBX_UI_SHELL / OBX_UI_WB */
-    UBYTE  rc;                     /* RETURN_OK / WARN / ERROR */
-    UBYTE  addr[6];
-    char   peer[64];
-    char **files;                  /* SEND: NULL-terminated, full Amiga paths */
-    ULONG  index;                  /* next file */
-    ULONG  refused, failed, sent;
-};
-```
-
 Per file: open (`MODE_OLDFILE`; a directory → skipped with a message, rc 5), `Examine` for size
 and date, `PUT` with Name (file part, Latin-1 → UTF-16), Type (§9.4), Length, Time (ISO 8601 local,
 no `Z`), and as much Body as fits `min(OBX_MAX_PACKET, peer_max)`; then `PUT` packets with Body
@@ -322,10 +235,6 @@ loss → the remaining files fail.
 
 All files of one job use one OBEX session. Return code: 0 all sent, 5 any refused or skipped, 10
 any failed or no connection.
-
-## 8. FTP
-
-Not in this cycle (X14). The complete FTP design is kept in Appendix A.
 
 ## 9. Names, character sets, dates (`obx_names.c`)
 
@@ -374,35 +283,23 @@ application/octet-stream. Matching is case-insensitive.
 - Outgoing: local time without `Z`.
 - `DateStamp` ↔ calendar through `utility.library` `Amiga2Date`/`Date2Amiga`.
 
-## 10. Settings (`obx_prefs.c`)
+## 10. Settings
 
-File `ENV:BoingTooth/BTObex.prefs` (read; `ENVARC:` copy on *Save*), one `KEY=VALUE` per line,
-`;` comments. *Save* rewrites the whole file from the structure (comments and unknown keys are
-not kept).
+File `ENV:BoingTooth/BTObex.prefs` (`ENVARC:` copy on *Save*), one `KEY=VALUE` per line, `;` comments.
+Saving rewrites the whole file (comments and unknown keys are not kept). BTObex only reads it, the
+preferences write it (P7 §16).
 
-```c
-struct ObxPrefs {
-    char  inbox[256];              /* INBOX, default "SYS:BTInbox" */
-    UBYTE accept;                  /* ACCEPT: OBX_ACC_TRUSTED (default), ASK, ALL, NEVER */
-    UBYTE appicon;                 /* APPICON: 1 (default) */
-    UBYTE progress;                /* PROGRESS: 0 = only for asked/started transfers (default), 1 = always */
-    ULONG maxsize;                 /* MAXSIZE in bytes, 0 = no limit (default) */
-    char  logfile[256];            /* LOGFILE, default "" = none */
-};
-```
+| Key | Values (default first) |
+|---|---|
+| `INBOX` | drawer, `SYS:BTInbox` |
+| `ACCEPT` | `TRUSTED` (trusted devices without asking, others ask), `ASK`, `ALL`, `NEVER` |
+| `APPICON` | `OFF`, `ON` (the menu items do not depend on it) |
+| `PROGRESS` | `OFF` (only for asked or started transfers), `ON` (always) |
+| `MAXSIZE` | `0` = no limit; bytes, or with `K`/`M` |
+| `LOGFILE` | empty = none |
 
-- `void obx_prefs_defaults(struct ObxPrefs *)`, `BOOL obx_prefs_load(struct ObxPrefs *)` (missing
-  file = defaults; bad values = default for that key and a warning on the console),
-  `BOOL obx_prefs_save(const struct ObxPrefs *, BOOL envarc)`.
-- `SERVE INBOX=dir` overrides the setting for that run only.
-- **Settings window** (`obx_prefs_window(void)`, GadTools, font-sensitive layout like the
-  preferences program): *Inbox* (string + *Choose…* ASL drawer requester), *Accept files from*
-  (cycle: trusted devices without asking / always ask / everyone without asking / nobody),
-  *Maximum size (KB)* (integer, 0 = no limit), *AppIcon on Workbench* (checkbox),
-  *Progress for every transfer* (checkbox), buttons *Save*, *Use*, *Cancel*. *Save/Use* write the
-  file(s) and, in `SERVE`, apply at once (`obx_dev_apply_prefs`, AppIcon on/off); started
-  standalone, the window only writes the files and tells a running server to reload
-  (`OBX_MSG_RELOAD`).
+A bad value gives the default for that key and a warning on the console. `SERVE INBOX=dir` overrides the
+setting for that run only.
 
 ## 11. User interface (`obx_ui.c`, `obx_wb.c`)
 
@@ -437,17 +334,19 @@ GadTools window: ListView of paired classic devices (display name, address; devi
 `bd_Profiles` has `BTPROF_OPP` first), string gadget *Address* (filled by the selection, may be
 typed), buttons *Send* and *Cancel*. Double-click = *Send*.
 
-### 11.4 Workbench integration (`obx_wb.c`, `SERVE` only, `APPICON=ON`, Workbench running)
+### 11.4 Workbench integration (`obx_wb.c`, `SERVE` only, Workbench running)
 
-- **AppIcon** "Bluetooth" (`AddAppIconA`, image from `GetDiskObject("PROGDIR:BTObex")`, else
+- **Menu** (`AddAppMenuItemA`), always there: "Send to Bluetooth device..." (the selected icons, same as
+  a drop) and "Bluetooth file exchange..." (the settings, §20). With `workbench.library` 45 or newer they are
+  in a menu of their own, **"Bluetooth"** (`WBAPPMENUA_GetTitleKey`, then `WBAPPMENUA_UseKey` for each item).
+  AmigaOS 3.1 allows programs only the **Tools** menu: there, and with a Workbench replacement that ignores
+  or refuses the title tag, the items go to Tools. Items are removed before their title.
+- **AppIcon** "Bluetooth", only with `APPICON=ON` (default `OFF`, user's decision, 2026-12-22) (`AddAppIconA`, image from `GetDiskObject("PROGDIR:BTObex")`, else
   `GetDefDiskObject(WBTOOL)`): files dropped → device chooser → `OBX_JOB_SEND` (OPP). Double-click
-  → settings window. Drawers in the drop are skipped (only files: X9).
-- **Tools menu** (`AddAppMenuItemA`): "Send to Bluetooth device…" (the selected icons, same as a
-  drop) and "Bluetooth file exchange…" (settings).
+  → the preferences (§20). Drawers in the drop are skipped (only files: X9).
+- At boot `SERVE` starts before `LoadWB`, and Workbench refuses both until it runs: tried again every 2 s.
 - **Send queue:** jobs from Workbench run one after the other on one outgoing session at a time;
   the queue holds up to 8 jobs (more → requester "busy, try again later").
-- `obx_wb_init(void)`, `obx_wb_exit(void)`, `obx_wb_message(struct AppMessage *)`,
-  `obx_wb_refresh(void)` (AppIcon on/off after a settings change).
 
 ### 11.5 Messages and log
 
@@ -469,9 +368,8 @@ Exactly one action switch (else usage, rc 20). Checks: `SEND` needs `TO` and `FI
 `MatchFirst`/`MatchNext` (directories skipped with a note).
 
 - **Single instance:** public port `"BTObex"` (`FindPort` under `Forbid`). `SERVE` with a port
-  present → "already running", rc 5. `STOP` → `PutMsg` of `OBX_MSG_QUIT` and wait for the reply
-  (10 s), or "not running", rc 5. `SETTINGS` → `OBX_MSG_SETTINGS` to the server if present (it
-  opens its window), else the window in this process.
+  present → "already running", rc 5. `STOP` sends `OBX_MSG_QUIT`, or says "not running", rc 5.
+  `SETTINGS` opens the preferences (§20).
 - **Return codes:** 0 OK; 5 nothing to do / refused / skipped / not running; 10 failure
   (connection, device, file); 20 bad arguments. Ctrl-C ends a Shell command with rc 10 after an
   `ABORT`.
@@ -480,60 +378,15 @@ Exactly one action switch (else usage, rc 20). Checks: `SEND` needs `TO` and `FI
 
 ## 13. Build (`obex/sources.cmake`, `obex/btstack_config.h`)
 
-```cmake
-set(OBX_SOURCES
-    ${CMAKE_CURRENT_LIST_DIR}/obx_main.c  ${CMAKE_CURRENT_LIST_DIR}/obx_dev.c
-    ${CMAKE_CURRENT_LIST_DIR}/obx_loop.c  ${CMAKE_CURRENT_LIST_DIR}/obx_session.c
-    ${CMAKE_CURRENT_LIST_DIR}/obx_opp.c   ${CMAKE_CURRENT_LIST_DIR}/obx_names.c
-    ${CMAKE_CURRENT_LIST_DIR}/obx_fs.c    ${CMAKE_CURRENT_LIST_DIR}/obx_ui.c
-    ${CMAKE_CURRENT_LIST_DIR}/obx_wb.c    ${CMAKE_CURRENT_LIST_DIR}/obx_prefs.c)
-set(OBX_BTSTACK_SOURCES               # compiled, never modified
-    ${BTSTACK_DIR}/src/classic/obex_parser.c
-    ${BTSTACK_DIR}/src/classic/obex_message_builder.c
-    ${BTSTACK_DIR}/src/btstack_util.c)
-set(OBX_INCLUDE_DIRS                  # obex/ first: its btstack_config.h wins
-    ${CMAKE_CURRENT_LIST_DIR} ${CMAKE_CURRENT_LIST_DIR}/../tools
-    ${CMAKE_CURRENT_LIST_DIR}/../src/common ${CMAKE_CURRENT_LIST_DIR}/../include
-    ${BTSTACK_DIR}/src)
-```
-
-`obex/btstack_config.h`: includes `../src/port/btstack_config.h`, then undefines `ENABLE_LOG_*`,
-`ENABLE_PRINTF_HEXDUMP`, `HAVE_ASSERT`, and defines `btstack_assert(x)` as a no-op-with-flag
-(`obx_g.assert_hits++`), as `ahi/btstack_config.h` does. No BTstack run loop or memory pools are
-linked.
-
-CMake target (in `CMakeLists.txt`, P7, INTEGRATION §7.2): `add_executable(bt_obex
-tools/entry.S tools/startup.c tools/btclient.c ${OBX_SOURCES} ${OBX_BTSTACK_SOURCES})`, the usual
-`bt_options`, `BT_WARN` (BTstack files with the same flags `boingtooth.device` uses for them),
-`btcommon amiga gcc`, output `C/BTObex`, version string "BTObex".
-
-## 14. Installer and documentation (P7 files, INTEGRATION §7.2)
-
-- Installer: copy `C:BTObex` and `C:BTObex.info`; ask for the inbox (default `SYS:BTInbox`,
-  created); write `ENVARC:BoingTooth/BTObex.prefs` with `INBOX=` if the file does not exist; ask
-  "Start file exchange at boot?" (default yes) → add after the `BoingTooth START` line in
-  `S:User-Startup`, in the same BoingTooth block the installer already manages:
-  `Run >NIL: Stack 16384 +` and `C:BTObex SERVE` on the next line (the `+` continues the
-  `Run`, so the larger stack applies only to the new process, never to the boot shell).
-- README: "File exchange" section (send, receive, settings; `SERVE` follows `BoingTooth
-  STOP`/`START` by itself), the non-commercial note covering `BTObex`.
-
-## 15. BTstack APIs used
-
-| File (`src/`) | Functions / definitions |
-|---|---|
-| `classic/obex_parser.h` | `obex_parser_init_for_request`, `obex_parser_init_for_response`, `obex_parser_process_data`, `obex_parser_get_operation_info`, `obex_parser_header_store` |
-| `classic/obex_message_builder.h` | `obex_message_builder_request_create_connect/disconnect/put/abort`, `…_response_create_connect`, `…_response_update_code`, `…_header_add_name/type/length/variable/body/end_of_body`, `…_get_message_length` |
-| `classic/obex.h` | opcodes, header IDs, `OBEX_RESP_*` |
-| `btstack_util.h` | `big_endian_read_16/32`, `big_endian_store_16/32` |
-
-Not used: `goep_client`, `goep_server`, `pbap_*`, `obex_srm_*`, anything that needs the run loop.
+`obex/` comes first in the include path, so its `btstack_config.h` wins: it includes the device's one, turns
+logging off and defines `btstack_assert(x)` as a counter (`obx_g.assert_hits`), as `ahi/btstack_config.h`
+does. No BTstack run loop or memory pools are linked.
 
 ## 16. Error handling summary
 
 | Situation | Effect |
 |---|---|
-| Device not present / API < 2 (`btc_open` refuses) | "boingtooth.device 2 or newer needed": `SERVE` rc 20, Shell commands rc 10 |
+| Device not present / API < 2 (`btc_open` refuses) | `SERVE` rc 20, Shell commands rc 10 |
 | Stack stopped (`SERVE`) | sessions ended with `STOPPED`; polls every 2 s; re-claims when running again; never keeps the stack up |
 | `RFCSERVICE` → `BTERR_INUSE` | "another program receives files": receiving off, sending still works |
 | Inbox missing at `SERVE` | `CreateDir` once; failure → OPP answers *Service Unavailable*, one requester |
@@ -542,7 +395,7 @@ Not used: `goep_client`, `goep_server`, `pbap_*`, `obex_srm_*`, anything that ne
 | Protocol error | session ends, logged with opcode and position |
 | Out of memory | the session ends (`NOMEM`); the server keeps listening |
 
-## 17. F5 test points (TESTPLAN test 12)
+## 17. Test points (TESTPLAN test 12)
 
 Listed in [../TESTPLAN.md](../TESTPLAN.md) test 12; this package adds:
 
@@ -553,58 +406,26 @@ Listed in [../TESTPLAN.md](../TESTPLAN.md) test 12; this package adds:
 4. A CONNECT with a Target (e.g. an FTP client) is refused with *Service Unavailable*.
 5. `SERVE` across a plain `BoingTooth STOP` / `START` (the stack really stops), and across
    `BTCMD_POWER` off/on.
-6. Workbench: drop of 3 files and a drawer, Tools menu with selected icons, queue of 2 jobs.
+6. Workbench: drop of 3 files and a drawer (`APPICON=ON`), menu with selected icons, queue of 2 jobs.
 7. Memory: `Avail` before and after 20 transfers with `SERVE` running (no growth).
 
-## 18. Requirements on other packages
+## 20. Settings and requests from other programs (X15)
 
-| Package | Requirement | Where resolved |
-|---|---|---|
-| P5 | server channels 3/4, claims, listener by channel, per-service profile reports | P5 §16 |
-| P7 | header additions, API version 2, weak openers (`BTOPF_WEAK`), devwin names, CMake target, installer, README | INTEGRATION §7, P7 §15 |
-| P3 | `CORE_RFCOMM_CHANNEL_OPP` | INTEGRATION §7.2 |
-
-## 19. Points closed in F2' (STUDY-FILES §10)
-
-1. SDP record bytes: P5 §16.4.
-2. No `Who` header on OPP `CONNECT`.
-3. Inbox missing: §16 above.
-4. Character set: Latin-1 only (§9.1).
-5. Stack 16 KB, memory per session ≈ 29 KB (§3).
-
-## 20. Changes by X15: settings and sending in the preferences
-
-Approved 2026-12-10 ([../STUDY-FILES.md](../STUDY-FILES.md), X15; preferences side:
-[P7-device-tools.md](P7-device-tools.md) §16). Binding over §2, §10, §11 and §12 where they differ.
-
-- **Files:** `obex/obx_prefs.c` is removed. The settings file code moves to the shared
-  `tools/obxprefs.c` (`obp_*`, P7 §16.2), the settings window to `prefs/obxwin.c`.
-  `obex/sources.cmake` lists `../tools/obxprefs.c` instead of `obx_prefs.c`.
-- **`obex.h`:** `struct ObxPrefs`, `OBX_ACC_*`, `struct ObxMsg`, `OBX_MSG_*`, `OBX_PORT_NAME`,
-  `OBX_PREFS_ENV`, `OBX_PREFS_ENVARC` and `OBX_INBOX_DEFAULT` come from `tools/obxprefs.h`
-  (included by `obex.h`); `OBX_MSG_SETTINGS` and the `obx_prefs_*` prototypes go;
-  `obx_g.prefs_win` goes. New: `void obx_settings_reload(void)` (obx_main.c).
-- **Settings in BTObex** are read only: `obp_load(&obx_g.prefs, FALSE, bad)` at start (`bad`
-  prints the §10 warning) and on `OBX_MSG_RELOAD` through `obx_settings_reload()`: load, reopen
-  `LOGFILE` if it changed, `obx_fs_check_inbox()`, `obx_dev_apply_prefs()`, `obx_wb_refresh()`.
-  `SERVE INBOX=` still overrides the inbox for the run.
+- **Settings** are read at start and on `OBX_MSG_RELOAD` (`obx_settings_reload()`): load, reopen `LOGFILE` if
+  it changed, check the inbox, claim or release, AppIcon on or off.
 - **Opening the settings:** `BTObex SETTINGS`, a Workbench start of `C:BTObex`, the AppIcon
-  double-click and the Tools menu item "Bluetooth file exchange..." call `obp_prefs_open()`
-  (P7 §16.2). `SETTINGS` needs no server and returns 0 (10 if the preferences cannot be started).
-- **`OBX_MSG_SEND`** (`obx_pub_message`): copies `files` (and the address and name) into a new
-  `OBX_UI_WB` job and queues it with `obx_wb_queue()`; result `OBX_R_STOPPED` when
-  `!obx_g.running`, `OBX_R_BUSY` when the queue is full, `OBX_R_NOMEM`; replied at once. The
-  queue, progress windows and error requesters work without `workbench.library`
-  (`obx_wb_queue` does not need the AppIcon).
-- **`OBX_MSG_QUIT`** and **`OBX_MSG_RELOAD`** unchanged; `STOP` uses `obp_server_cmd()`.
+  double-click and the menu item call `obp_prefs_open()` (P7 §16.2). `SETTINGS` needs no server and
+  returns 0 (10 if the preferences cannot be started).
+- **`OBX_MSG_SEND`** copies the files, the address and the name into a new job and queues it; result
+  `OBX_R_STOPPED`, `OBX_R_BUSY` (queue full) or `OBX_R_NOMEM`, replied at once. The queue, progress windows
+  and error requesters work without `workbench.library`. Our own programs do not send this message.
 
 ---
 
 ## Appendix A — FTP (designed, deferred by X14, not implemented)
 
-This appendix keeps the FTP design made before X14, so that a later cycle can start from it. It
-is **not** part of this cycle and nothing here is implemented. A later FTP cycle would also bring
-back, beyond the text below:
+This appendix keeps the FTP design made before X14, so that a later cycle can start from it. Nothing here is
+implemented. A later FTP cycle would also bring back, beyond the text below:
 
 - device side (P5): RFCOMM channel 4 service, profile `"FTP"` with `BTPROF_FTP` (bit 8), SDP
   record (FTP UUID 0x1106, version 0x0102, name "BoingTooth File Transfer"), `BTRFC_SERVER_FTP`

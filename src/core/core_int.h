@@ -89,6 +89,16 @@
 #define CORE_SNIFF_IDLE_MS          5000
 #define CORE_INCOMING_CONNECT_MS    4000    /* JOB_INCOMING after a page from a trusted device */
 #define CORE_STORE_DEBOUNCE_MS      2000
+#define CORE_SIGNAL_FIRST_MS        1000    /* first reading after a connection */
+#define CORE_SIGNAL_MS              5000    /* then every */
+
+/* Signal levels: at least GOOD, at least FAIR, else weak */
+#define CORE_SIGNAL_LE_GOOD         (-70)   /* dBm */
+#define CORE_SIGNAL_LE_FAIR         (-85)
+#define CORE_SIGNAL_BR_GOOD         (-8)    /* dB from the ideal range */
+#define CORE_SIGNAL_BR_FAIR         (-18)
+#define CORE_SIGNAL_HYST            3
+#define CORE_SIGNAL_DELTA           5       /* BTEV_SIGNAL without a change of level */
 
 /* Sniff parameters (0.625 ms units): 250..500 ms, attempt 4, timeout 1 */
 #define CORE_SNIFF_MAX_INTERVAL     0x0320
@@ -170,7 +180,9 @@ struct CoreLink {
     UBYTE            mode;            /* 0 active, 2 sniff (HCI mode) */
     UBYTE            lflags;          /* CORE_LINKF_* */
     UBYTE            reason;          /* last disconnect reason (diagnostic) */
-    UBYTE            pad;
+    UBYTE            signal;          /* BTSIGNAL_*, 0 not measured yet */
+    BYTE             signal_db;       /* last value (LE dBm, classic dB from the ideal range) */
+    BYTE             signal_posted;   /* value of the last BTEV_SIGNAL */
     ULONG            prof_connected;  /* BTPROF_* connected on this link */
     ULONG            prof_active;     /* BTPROF_* that demand CORE_LPM_ACTIVE */
     btstack_timer_source_t timer;     /* role switch / sniff / disconnect guard */
@@ -417,6 +429,13 @@ void  core_conn_on_event(const uint8_t *pkt, uint16_t size);
 void  core_conn_on_sm_event(const uint8_t *pkt, uint16_t size);
 void  core_conn_power_on(void);                   /* reconnect start (WORKING + 1 s), white list */
 void  core_conn_power_off(void);                  /* tear down jobs, white list, links table */
+
+/* ---- core_signal.c ------------------------------------------------------------------------- */
+
+UBYTE core_signal_level(BOOL le, LONG db, UBYTE old);   /* BTSIGNAL_* */
+void  core_signal_start(void);                    /* a link is up; stops by itself after the last one */
+void  core_signal_stop(void);
+void  core_signal_on_event(const uint8_t *pkt);   /* GAP_EVENT_RSSI_MEASUREMENT */
 
 /* Connect job (BTCMD_CONNECT, reconnects, JOB_PAIRED). mask 0 = the record's
    autoconnect set. Returns DEV_HELD when io was kept (completes with

@@ -35,6 +35,8 @@
  * until dev_reply()).
  */
 
+#define AUD_OP_BCM_ACL_PRIORITY 0xFC57 /* Broadcom Write_High_Priority_Connection */
+
 #define AUD_LOG(level, ...)  BT_LOG((level), BTMOD_AUD, __VA_ARGS__)
 
 /* ---------------------------------------------------------------------- */
@@ -42,9 +44,11 @@
 /* ---------------------------------------------------------------------- */
 
 #define AUD_A2DP_QUEUE_MAX     8      /* chunks queued in the device */
-#define AUD_A2DP_CREDIT_MAX    4      /* chunks of real-time credit (burst after a stall) */
+#define AUD_A2DP_LATE_CHUNKS   4      /* queue empty for this many chunks of time = underrun */
+#define AUD_A2DP_CATCHUP_MS    300    /* real-time credit kept over a radio stall, sent as a burst after it */
 #define AUD_A2DP_TICK_MS       5      /* pacing timer period */
 #define AUD_A2DP_CONGEST_MS    40     /* send request outstanding longer than this = congested */
+#define AUD_A2DP_PRIO_RETRY_MS 20     /* HCI busy: try the link priority command again */
 #define AUD_A2DP_CONGEST_Q     4      /* queued chunks above this = congested */
 #define AUD_SBC_SAMPLES_FRAME  128    /* PCM frames in one SBC frame (16 blocks x 8 subbands) */
 #define AUD_HFP_TX_RING        1024   /* bytes, power of two */
@@ -131,6 +135,10 @@ enum AudHfpState {
 /* Data                                                                     */
 /* ---------------------------------------------------------------------- */
 
+#define AUD_VOLUME_FULL        127    /* also what we assume of a sink without absolute volume */
+#define AUD_VOLUME_NONE        0xFF
+#define AUD_VOLUME_RETRY_MS    50
+
 struct AudA2dp {
     UBYTE            state;            /* AudA2dpState */
     UBYTE            flags;            /* A2F_* */
@@ -148,6 +156,7 @@ struct AudA2dp {
     uint32_t         last_ms;
     uint32_t         credit;           /* real-time credit in PCM sample frames */
     uint32_t         credit_frac;      /* remainder, sample frames * 1000 */
+    uint32_t         empty_ms;         /* time the queue has been empty */
     uint32_t         rtp_ts;
     uint32_t         send_req_ms;      /* time of the outstanding can-send-now request */
     struct MinList   writeq;           /* queued STREAMWRITE IOBTReqs */
@@ -156,13 +165,22 @@ struct AudA2dp {
     ULONG            status_bits;      /* BTWS_* accumulated until the next reply */
     /* AVRCP */
     uint16_t         avrcp_cid;
-    uint8_t          abs_volume_supported;
-    uint8_t          volume;           /* 0..127 */
+    uint8_t          abs_volume_supported;   /* the sink has told its volume */
+    uint8_t          volume;           /* 0..127; AUD_VOLUME_FULL while not supported */
+    uint8_t          volume_sink;      /* last value confirmed by the sink */
+    uint8_t          volume_want;      /* set by a user or program, not sent yet; AUD_VOLUME_NONE */
+    btstack_timer_source_t volume_timer;   /* AVRCP was busy: try again */
     btstack_timer_source_t avrcp_connect_timer;
     uint16_t         delay_100us;
     uint8_t          delay_reporting;  /* sink supports delay reports */
     /* statistics */
     ULONG            packets_sent, underruns, drops, congestion;
+    uint32_t         req_since_ms;     /* first request for the chunk at the head */
+    uint32_t         wait_max_ms;      /* longest wait for the controller since the last report */
+    /* radio priority of the link (Broadcom) */
+    hci_con_handle_t prio_handle;
+    uint8_t          prio_want;        /* 1 while streaming */
+    btstack_timer_source_t prio_timer; /* HCI was busy: try again */
     /* pending control (START / SUSPEND waiting for AVDTP) */
     struct IOBTReq  *ctrl_pending;
     btstack_timer_source_t ctrl_timer;
@@ -253,8 +271,9 @@ void  aud_a2dp_close(void);                      /* handle closed: stop pacing, 
 UBYTE aud_a2dp_update_caps(void);
 UBYTE aud_a2dp_bitpool_cap(ULONG baud, UBYTE quality, ULONG rate);
 
-void  aud_a2dp_set_volume(UBYTE v);              /* 0..127 */
+void  aud_a2dp_set_volume(UBYTE v);              /* 0..127, set by a user or program */
 void  aud_a2dp_preempt(BOOL on);                 /* used by HFP */
+void  aud_a2dp_log_stats(void);                  /* BTSCTL_REPORTSTATS: the device side */
 void  aud_a2dp_link_lost(void);                  /* ACL gone */
 void  aud_a2dp_fill_info(struct AudInfo *out);
 
@@ -268,6 +287,8 @@ void  aud_avrcp_controller_handler(uint8_t type, uint16_t channel, uint8_t *pack
 void  aud_avrcp_set_status(avrcp_playback_status_t status);
 void  aud_avrcp_connect(const bd_addr_t addr);   /* AVRCP towards the A2DP sink */
 void  aud_avrcp_shutdown(void);
+void  aud_avrcp_volume_send(void);               /* sends volume_want, now or when AVRCP is free */
+void  aud_avrcp_volume_reset(void);              /* the sink is gone: nothing known, nothing wanted */
 
 /* ---------------------------------------------------------------------- */
 /* aud_hfp.c                                                                */
@@ -301,6 +322,7 @@ LONG  aud_cmd_write(struct IOBTReq *io);
 LONG  aud_cmd_read(struct IOBTReq *io);
 LONG  aud_cmd_ctrl(struct IOBTReq *io);
 LONG  aud_cmd_close(struct IOBTReq *io);
+LONG  aud_cmd_volume(struct IOBTReq *io);        /* BTCMD_VOLUME, never held */
 void  aud_abort(struct IOBTReq *io);
 
 /* Updates the state, completes WAITSTATE requests of the slot, posts

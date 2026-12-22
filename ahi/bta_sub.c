@@ -364,6 +364,8 @@ static LONG clamp_fixed(LONG v)
     return v;
 }
 
+/* AHI's rule: TRUE after setting something, the state for a _Query, FALSE for
+   what is unknown or not supported (monitor volume: its range is 0..0). */
 LONG bta_HardwareControl(ULONG attr, LONG arg, struct AHIAudioCtrlDrv *ac)
 {
     struct BtaDriver *d = drv(ac);
@@ -372,25 +374,24 @@ LONG bta_HardwareControl(ULONG attr, LONG arg, struct AHIAudioCtrlDrv *ac)
     case AHIC_OutputVolume:
         d->out_volume = (ULONG)clamp_fixed(arg);
         ctl_signal(d, BTA_REQ_VOLUME);
-        return 0;
+        return TRUE;
     case AHIC_OutputVolume_Query:
         return (LONG)d->out_volume;
     case AHIC_InputGain:
         d->in_gain = (ULONG)clamp_fixed(arg);
         ctl_signal(d, BTA_REQ_GAIN);
-        return 0;
+        return TRUE;
     case AHIC_InputGain_Query:
         return (LONG)d->in_gain;
-    case AHIC_MonitorVolume:
     case AHIC_Input:
     case AHIC_Output:
-        return 0;
-    case AHIC_MonitorVolume_Query:
-        return 0;
+        return arg == 0;            /* there is only one of each */
     case AHIC_Input_Query:
     case AHIC_Output_Query:
         return 0;
+    case AHIC_MonitorVolume:
+    case AHIC_MonitorVolume_Query:
     default:
-        return 0;
+        return FALSE;
     }
 }

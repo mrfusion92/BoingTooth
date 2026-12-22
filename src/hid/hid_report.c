@@ -22,6 +22,8 @@
 #define PAGE_CONSUMER   0x0C
 
 #define USAGE_ROLLOVER  0x01
+#define USAGE_MOD_FIRST 0xE0             /* Left Control .. Right GUI */
+#define USAGE_MOD_LAST  0xE7
 #define CONSUMER_PAN    0x238
 
 #define TRIGGER_BUTTON  16384            /* trigger value that counts as L2/R2 */
@@ -65,6 +67,10 @@ static const UBYTE *hr_descriptor(const struct HidDev *d, UBYTE service, UWORD *
     if (d->transport == HID_TR_LE) {
         *len = hids_host_descriptor_storage_get_descriptor_len(d->cid, service);
         return hids_host_descriptor_storage_get_descriptor_data(d->cid, service);
+    }
+    if (d->desc_own) {
+        *len = d->known_len;
+        return hid_cl_known[d->index];
     }
     if (d->protocol == HID_PROTOCOL_MODE_BOOT) {
         *len = btstack_hid_get_boot_descriptor_len();
@@ -250,7 +256,7 @@ void hid_report_input(struct HidDev *d, UBYTE service, const UBYTE *rep, UWORD l
             kbd_seen = TRUE;
             if (usage == USAGE_ROLLOVER && value != 0)
                 rollover = TRUE;
-            else if (usage >= 0x04 && usage <= 0xE7 && value != 0) {
+            else if (usage >= 0x04 && usage <= USAGE_MOD_LAST && value != 0) {
                 if (multi)
                     mine[usage >> 3] |= (UBYTE)(1 << (usage & 7));
                 else
@@ -366,15 +372,16 @@ void hid_report_input(struct HidDev *d, UBYTE service, const UBYTE *rep, UWORD l
     }
 
     if (kbd_seen) {
-        if (rollover) {
-            /* phantom state: keep the previous keys, and their owners */
+        /* ErrorRollOver: the ordinary keys, and their owners, stay as they
+           were; the modifiers of the report count. */
+        if (rollover)
             inp_kbd_rollover(d->kbd_slot);
-        } else if (multi) {
+        if (multi) {
             UWORD u;
 
             /* Keys of this report are down and owned by it; its previous keys
                that are gone are up; keys of other report IDs stay down. */
-            for (u = 0x04; u <= 0xE7; u++) {
+            for (u = rollover ? USAGE_MOD_FIRST : 0x04; u <= USAGE_MOD_LAST; u++) {
                 if (mine[u >> 3] & (1 << (u & 7))) {
                     if (d->kbd_owner[u] == 0)
                         d->kbd_owner[u] = token;

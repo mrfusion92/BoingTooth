@@ -13,7 +13,7 @@ CFLAGS := -std=gnu99 -O1 -g -Wall -Wextra -Wno-unused-parameter -Wno-sign-compar
           -I$(ROOT)/src/device -I$(ROOT)/src/port -I$(ROOT)/obex -I$(ROOT)/tools \
           -I$(BT)/src -I$(BT)/src/classic -I$(BT)/src/ble -I$(BT)/platform/embedded
 
-TESTS := cfg store hid names dsp libc ring
+TESTS := cfg store signal hid hidconn hidhost kbd h4 volume pacing names wbmenu dsp libc ring
 BINS  := $(addprefix $(B)/test_,$(TESTS))
 
 .PHONY: all clean FORCE
@@ -31,6 +31,58 @@ $(B)/test_store: test_store.c amiga_host.c $(BT)/src/btstack_util.c | $(B)
 
 $(B)/test_hid: test_hid.c amiga_host.c $(ROOT)/src/hid/hid_desc.c $(BT)/src/btstack_hid_parser.c $(BT)/src/btstack_util.c | $(B)
 	$(CC) $(CFLAGS) -I$(ROOT)/src/hid -o $@ $(filter-out FORCE,$^)
+
+# hid_main, hid_classic, hid_quirks, hid_out, hid_cache with a recorder in place
+# of BTstack's hid_host
+$(B)/test_hidconn: test_hidconn.c amiga_host.c $(ROOT)/src/hid/hid_desc.c $(ROOT)/src/hid/hid_report.c \
+                   $(BT)/src/btstack_hid_parser.c $(BT)/src/btstack_util.c $(BT)/src/btstack_tlv.c | $(B)
+	$(CC) $(CFLAGS) -I$(ROOT)/src/hid -o $@ $(filter-out FORCE,$^)
+
+# BTstack's own hid_host.c, with our patch applied as the device build does
+HH_PATCH := $(ROOT)/patches/btstack/0002-hid-host-disconnect-during-sdp-query.patch
+$(B)/hid_host_patched.c: $(BT)/src/classic/hid_host.c $(HH_PATCH) FORCE | $(B)
+	tr -d '\r' < $< > $@
+	patch -s $@ $(HH_PATCH)
+
+$(B)/test_hidhost: test_hidhost.c $(B)/hid_host_patched.c amiga_host.c $(BT)/src/btstack_util.c \
+                   $(BT)/src/btstack_linked_list.c $(BT)/src/classic/sdp_util.c | $(B)
+	$(CC) $(CFLAGS) -o $@ $(filter-out FORCE,$^)
+
+# inp_keyboard.c without kbd_peek_qualifier(), its only 68k assembler
+$(B)/inp_keyboard_host.c: $(ROOT)/src/input/inp_keyboard.c FORCE | $(B)
+	sed -e '/^static UWORD kbd_peek_qualifier/,/^}/d' $< > $@
+
+$(B)/test_kbd: test_kbd.c amiga_host.c $(B)/inp_keyboard_host.c $(ROOT)/src/input/inp_keytable.c $(ROOT)/src/hid/hid_desc.c \
+               $(BT)/src/btstack_hid_parser.c $(BT)/src/btstack_util.c | $(B)
+	$(CC) $(CFLAGS) -I$(ROOT)/src/hid -I$(B) -o $@ $(filter-out FORCE %_keyboard_host.c,$^)
+
+# port_uart.c under BTstack's own H4 transport
+$(B)/test_h4: test_h4.c amiga_host.c $(BT)/src/hci_transport_h4.c $(BT)/src/btstack_util.c | $(B)
+	$(CC) $(CFLAGS) -o $@ $(filter-out FORCE,$^)
+
+# aud_a2dp_set_volume() alone, out of aud_a2dp.c
+$(B)/aud_set_volume_host.c: $(ROOT)/src/audio/aud_a2dp.c FORCE | $(B)
+	sed -n '/^void aud_a2dp_set_volume/,/^}/p' $< > $@
+
+$(B)/test_volume: test_volume.c $(B)/aud_set_volume_host.c amiga_host.c $(BT)/src/btstack_util.c | $(B)
+	$(CC) $(CFLAGS) -I$(B) -o $@ $(filter-out FORCE %_volume_host.c,$^)
+
+# link priority, writing and pacing, out of aud_a2dp.c
+$(B)/aud_pacing_host.c: $(ROOT)/src/audio/aud_a2dp.c FORCE | $(B)
+	sed -n '/^static const hci_cmd_t aud_bcm_acl_priority/,/^\/\* Timers /p' $< | sed '$$d' | sed '$$d' > $@
+
+$(B)/test_pacing: test_pacing.c $(B)/aud_pacing_host.c amiga_host.c $(BT)/src/btstack_util.c | $(B)
+	$(CC) $(CFLAGS) -I$(B) -o $@ $(filter-out FORCE %_pacing_host.c,$^)
+
+# the menu and AppIcon part of obx_wb.c
+$(B)/obx_wb_menu_host.c: $(ROOT)/obex/obx_wb.c FORCE | $(B)
+	sed -n -e '/^#define ID_APPICON/,/^#define WB_TITLE_VERSION/p' -e '/^#define WB_RETRY_MS/,/^BOOL obx_wb_init/p' $< | sed '$$d' > $@
+
+$(B)/test_wbmenu: test_wbmenu.c $(B)/obx_wb_menu_host.c amiga_host.c | $(B)
+	$(CC) $(CFLAGS) -Wno-pointer-to-int-cast -I$(B) -o $@ $(filter-out FORCE %_menu_host.c,$^)
+
+$(B)/test_signal: test_signal.c amiga_host.c $(BT)/src/btstack_util.c | $(B)
+	$(CC) $(CFLAGS) -o $@ $(filter-out FORCE,$^)
 
 $(B)/test_names: test_names.c amiga_host.c | $(B)
 	$(CC) $(CFLAGS) -o $@ $(filter-out FORCE,$^)

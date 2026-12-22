@@ -113,6 +113,12 @@ BPTR  CreateDir(CONST_STRPTR name);
 LONG  DeleteFile(CONST_STRPTR name);
 LONG  Rename(CONST_STRPTR a, CONST_STRPTR b);
 struct Task *FindTask(CONST_STRPTR name);
+/* the tests that need these bring their own */
+void  AddTail(struct List *list, struct Node *node);
+void  Remove(struct Node *node);
+struct Node *RemHead(struct List *list);
+ULONG SetSignal(ULONG newsig, ULONG mask);
+void  ColdReboot(void);
 void  Forbid(void);
 void  Permit(void);
 APTR  AllocMem(ULONG size, ULONG flags);

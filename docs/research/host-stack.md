@@ -1,5 +1,9 @@
 # BoingTooth: Bluetooth host stack research for AmigaOS 3.x (68k)
 
+> Notes from before the code was written; kept for the sources. **Their recommendation was not
+> followed:** they assume a GPL-2.0 project and suggest a stack written from scratch. The decisions in force are
+> BTstack (D15) and MPL-2.0 for our code (D2), see [STUDY.md](../STUDY.md) §2 and §5.
+
 Scope: find an existing Bluetooth host stack or a reusable base for a pure 68k AmigaOS 3.x driver that talks HCI over UART to the Raspberry Pi's BCM43xx chip. No ARM-side code. Everything above the transport must be 68k code.
 
 Legend: VERIFIED = read in a fetched source or search snippet. UNVERIFIED = from memory or a secondary snippet, not confirmed.
@@ -19,6 +23,7 @@ Legend: VERIFIED = read in a fetched source or search snippet. UNVERIFIED = from
 ## 1. Existing Bluetooth stacks for Amiga-like systems
 
 ### 1.1 AmigaOS 4 (Hyperion)
+
 - A Hyperion forum thread "Any Bluetooth support?" (April 2022) says a core developer (Rigo) did some Bluetooth work years ago that "stalled due to other commitments". Another user suggested porting lwBT. No working stack is reported. VERIFIED.
   - Source: https://forum.hyperion-entertainment.com/viewtopic.php?p=55431
 - A separate forum thread mentions a port offer that was not completed. The author moved on around 2005. UNVERIFIED (search snippet only).
@@ -26,13 +31,16 @@ Legend: VERIFIED = read in a fetched source or search snippet. UNVERIFIED = from
 - Licence and reusability: none. Nothing released.
 
 ### 1.2 MorphOS
+
 - Searches found no MorphOS Bluetooth stack information. UNVERIFIED that none exists. Needs a check on morphos-dev or the MorphOS developer site.
 
 ### 1.3 AROS
+
 - Searches found no AROS Bluetooth HCI project. AROS's Poseidon-compatible HID and joystick code does handle Bluetooth HID interfaces (see section 4.2), but that depends on a Bluetooth transport that is not identified here. UNVERIFIED for the existence of any AROS Bluetooth transport.
   - Source: https://en.wikibooks.org/wiki/Aros/Developer/Docs/Libraries/LowLevel (search snippet, VERIFIED for the ReadJoyPort text)
 
 ### 1.4 Poseidon (Chris Hodges, USB stack for classic Amiga)
+
 - Poseidon's class list (from Aminet page) covers HID (hid.class, bootkeyboard.class, bootmouse.class), serial (cdcacm.class, serialpl2303.class), hub, massstorage, printer, and rawwrap. No Bluetooth class is listed. VERIFIED.
   - Source: https://aminet.net/package/driver/other/PoseidonMain
 - One search snippet says Poseidon 3.2 added a Bluetooth class and that the announcement says the stack is not included. UNVERIFIED (snippet only).
@@ -44,6 +52,7 @@ Legend: VERIFIED = read in a fetched source or search snippet. UNVERIFIED = from
 - Reusability for BoingTooth: its HID class is a possible model for a HID-level design, but it is closed source. Not reusable as code.
 
 ### 1.5 Classic 68k Amiga Bluetooth efforts
+
 - No classic 68k AmigaOS Bluetooth stack was found.
 - NetBSD/amiga (2011, port-amiga list): a patch adds Bluetooth using the btuart driver. The author noted transmission throttling was needed because the 68k is slow. This is NetBSD, not AmigaOS. VERIFIED that the mail exists; details UNVERIFIED.
   - Source: https://mail-index.netbsd.org/port-amiga/2011/06/26/msg007572.html (snippet)
@@ -51,11 +60,13 @@ Legend: VERIFIED = read in a fetched source or search snippet. UNVERIFIED = from
   - Source: https://mail-index.netbsd.org/port-amiga/2011/06/08/msg007570.html
 
 ### 1.6 Atari and other retro bare-metal stacks
+
 - No Atari ST Bluetooth stack was found. The ST has an MFP and serial ports, so a UART-based HCI transport (H4) is the natural route. UNVERIFIED that nobody has done it; AtariAge forums not searched.
 - Academic reference: ETH Zurich thesis on a BTnode stack (Nut/OS), a small host stack with HCI, L2CAP, SDP, RFCOMM. Useful as a layering reference. Source: https://www.nebelwelt.net/files/04thesis-payerm.pdf (snippet, UNVERIFIED content).
 - Pure-Rust bare-metal HCI crate exists (lib.rs bluetooth-hci) with a trait-based I/O model. Shows that HCI command/event encoding alone is small. Source: https://lib.rs/crates/bluetooth-hci (snippet)
 
 ### 1.7 Serial-port Bluetooth adapter route (important fallback)
+
 - Cloanto's Amiga Explorer knowledge base says Bluetooth serial (RS-232) adapters are architecture-neutral and work on the Amiga serial port, with no Bluetooth software on the Amiga. Source: https://cloanto.com/kb/13-193 (snippet, UNVERIFIED in detail).
 - Implication: a classic Bluetooth SPP adapter on the serial port would not need BoingTooth's HID stack, but it is not what BoingTooth is for. It is a useful comparison and a possible fallback for serial-data use cases.
 
@@ -64,6 +75,7 @@ Legend: VERIFIED = read in a fetched source or search snippet. UNVERIFIED = from
 ## 2. Portable embedded host stacks
 
 ### 2.1 BTstack (BlueKitchen GmbH)
+
 - **License: NOT open source for commercial use.** The public version is a "modified BSD" license with a fourth clause. Clause 4 limits use to "personal benefit" and excludes "any commercial purpose or for monetary gain". Commercial use requires a separate license from BlueKitchen (contact@bluekitchen-gmbh.com; price not published). VERIFIED.
   - Source: https://github.com/bluekitchen/btstack/blob/master/LICENSE (fetched)
   - Source: https://groups.google.com/g/btstack-dev/c/nLZzs7tPUhI (2012 license change; the fourth clause was added in May 2012 to target embedded systems; critics say it is not open source and would block open-source projects) VERIFIED.
@@ -77,6 +89,7 @@ Legend: VERIFIED = read in a fetched source or search snippet. UNVERIFIED = from
 - **Verdict: not usable** under GPL-2.0 or for any distributed open project.
 
 ### 2.2 NimBLE (Apache Mynewt)
+
 - **License: Apache-2.0.** VERIFIED.
   - Source: https://github.com/apache/mynewt-nimble (fetched)
 - **BR/EDR (Classic): NOT supported.** Scope is BLE only (Bluetooth 5.4 features, all four roles, up to 32 connections, LE SMP legacy and Secure Connections, Mesh). Espressif's docs say the NimBLE stack in ESP-IDF is BLE only. VERIFIED.
@@ -87,6 +100,7 @@ Legend: VERIFIED = read in a fetched source or search snippet. UNVERIFIED = from
 - **Verdict: not suitable for BR/EDR HID keyboards and mice.** Possible only for a future BLE-HOGP extension, and then only if the project uses GPL-3.0 or a compatible license.
 
 ### 2.3 Zephyr Bluetooth host
+
 - **License: Apache-2.0.** UNVERIFIED on the exact repository files; standard for Zephyr.
 - **BR/EDR:** A Classic HID Host API exists in the Zephyr 4.5.0-rc1 docs (bt_hid_host, connect, SET_REPORT, suspend, virtual cable unplug). VERIFIED that the API page exists. Maturity: the feature pages list only basic BR/EDR, GAP, L2CAP and RFCOMM; BR/EDR Classic was marked EXPERIMENTAL in 2.7.0, and the features page says conformance tests run on all layers except Classic. VERIFIED.
   - Sources: https://docs.zephyrproject.org/latest/doxygen/html/group__bt__hid__host.html ; https://docs.zephyrproject.org/latest/connectivity/bluetooth/features.html ; https://docs.zephyrproject.org/2.7.0/reference/kconfig/CONFIG_BT_BREDR.html
@@ -96,6 +110,7 @@ Legend: VERIFIED = read in a fetched source or search snippet. UNVERIFIED = from
 - **Verdict: reference only.** Too large and too immature for Classic on an accelerated classic Amiga.
 
 ### 2.4 BlueZ (Linux)
+
 - **License: GPL-2.0-or-later** for the input profile (HID) code. SPDX headers in profiles/input/*.c say GPL-2.0-or-later. The kernel HIDP module is GPL-2.0. VERIFIED from source-file headers on mirrors (not a LICENSE file).
   - Sources: https://sources.debian.org/src/bluez/5.85-3/profiles/input/manager.c ; https://sources.debian.org/src/linux/6.1.4-1/net/bluetooth/hidp/core.c
 - BR/EDR: full, including HID host (input profile), SDP, RFCOMM, SSP, SMP.
@@ -104,12 +119,14 @@ Legend: VERIFIED = read in a fetched source or search snippet. UNVERIFIED = from
 - **Verdict: best GPL-compatible reference for protocol logic (HIDP, SSP state machine, SDP records).** Read it, do not copy it blindly; any copied code makes BoingTooth GPL-2.0-or-later.
 
 ### 2.5 Circle (Raspberry Pi bare metal, rsta2)
+
 - **License: GPL-3.0.** VERIFIED.
 - Bluetooth: marked "Not supported" in Circle's features table. VERIFIED.
 - Not a stack source. Circle is still a useful reference for the BCM43xx UART and bare-metal Pi setup (not verified in detail).
   - Source: https://github.com/rsta2/circle (fetched)
 
 ### 2.6 lwBT (lightweight Bluetooth, lwalkera fork)
+
 - Described as an open-source lightweight Bluetooth protocol stack for embedded systems, originally used as a network interface for lwIP. Ported to Renesas M16C (Mulle platform), Linux and Windows. Last update around 2009 per a third-party aggregator. Scope (Classic vs BLE, HID support) UNVERIFIED.
 - **License: UNVERIFIED** (not found in any result). Must check the LICENSE file before use.
 - Sources: https://github.com/lwalkera/lwBT ; https://jira.reactos.org/browse/CORE-6782 (snippet)
@@ -131,6 +148,7 @@ Legend: VERIFIED = read in a fetched source or search snippet. UNVERIFIED = from
 ## 3. Profiles that matter for an Amiga user
 
 ### 3.1 HID host over BR/EDR (classic keyboards, mice, gamepads)
+
 - Requirements: L2CAP PSM 0x0011 (HID Control) and PSM 0x0013 (HID Interrupt), SDP lookup of the device's HID record, HIDP report parsing using the device's HID report descriptor. Authentication is often required by devices (VERIFIED from user report in BTstack-dev snippet; device-specific behaviour UNVERIFIED).
 - Spec: Bluetooth HID Profile 1.1.2. Sources: https://files.bluetooth.com/download/hid_v1-1-2 (spec download); https://www.bluetooth.com/specifications/specs/human-interface-device-profile-1-0/ (1.0 adopted). The spec PDF was not read in full.
 - DualShock 4 over Bluetooth Classic: Linux kernel driver hid-playstation.c (GPL-2.0-or-later, VERIFIED from SPDX header) handles the controller. Input data is on report 0x01 by default and switches to report 0x11 (extended, with touchpad and motion) after the host sends output report 0x11 or feature report 0x02. Output report 0x11 needs a CRC32 that includes a constant 0xA2 header byte. VERIFIED per search snippets from kernel commit messages and Chromium source.
@@ -138,16 +156,19 @@ Legend: VERIFIED = read in a fetched source or search snippet. UNVERIFIED = from
 - 8BitDo and Wii Remote: UNVERIFIED. Wii Remote over Classic Bluetooth uses HID with a Nintendo-specific report set and a pairing sequence over the sync button. Not researched further.
 
 ### 3.2 HID over GATT (BLE keyboards, mice, Xbox controllers)
+
 - Spec: HOGP 1.0 (HID over GATT Profile). PICS: https://files.bluetooth.com/download/hogp-ics-p8-pdf (listed, not read).
 - BLE-only; needs a BLE link layer. The BCM43xx supports BLE (VERIFIED by the chip family; exact chip per Pi model UNVERIFIED).
 - Xbox controllers use BLE HOGP. UNVERIFIED for detail.
 - Priority: lower than BR/EDR HID for the classic Amiga user base, but a single HOGP client covers many modern controllers.
 
 ### 3.3 SPP / RFCOMM (serial)
+
 - Requires: L2CAP, RFCOMM (multiplexer, DLC, credit flow), SDP registration for SPP (UUID 0x1101). Moderate work, about the same as HIDP. VERIFIED that RFCOMM is in Zephyr's basic BR/EDR scope (features page). Size UNVERIFIED.
 - Useful for a serial.device-compatible Bluetooth link (see section 4.4).
 
 ### 3.4 Pairing and security
+
 - BR/EDR Secure Simple Pairing (SSP): P-256 ECDH, numeric comparison, passkey entry, just works, OOB. Legacy PIN pairing (pre-2.1) needs E0/E1 and SAFER+ based key generation.
 - LE Secure Connections: P-256 ECDH, AES-CMAC.
 - Crypto cost: P-256 scalar multiplication in software on a 68000 is very slow (seconds to minutes; UNVERIFIED). On the BCM43xx the HCI commands "Read Local P-256 Public Key" and "LE Generate DHKey" (from Core spec HCI, UNVERIFIED from memory) can run the ECDH in the controller, so the host only does the link-key derivation (AES-CMAC, h4/h5 functions). That makes pairing affordable on the host side.
@@ -163,6 +184,7 @@ Legend: VERIFIED = read in a fetched source or search snippet. UNVERIFIED = from
 ## 4. AmigaOS 3.x integration points
 
 ### 4.1 Keyboard injection (input.device)
+
 - Use IND_WRITEEVENT on input.device with an InputEvent whose ie_Class is IECLASS_RAWKEY. The event is then passed through the input handler chain. VERIFIED.
   - Source: https://wiki.amigaos.net/wiki/Input_Device ; https://discmaster.textfiles.com/... (Devices Manual, not fetched)
 - Key-up is encoded by ORing IECODE_UP_PREFIX ($80) into the code byte. VERIFIED (Free Pascal inputevent binding snippet).
@@ -172,6 +194,7 @@ Legend: VERIFIED = read in a fetched source or search snippet. UNVERIFIED = from
 - Mouse: IECLASS_RAWMOUSE events with ie_X/ie_Y deltas and IECODE_LBUTTON etc. Not researched in detail; UNVERIFIED.
 
 ### 4.2 Joysticks and gamepads (lowlevel.library ReadJoyPort)
+
 - lowlevel.library ReadJoyPort is the standard API. AROS docs say ReadJoyPort is patched for USB and Bluetooth HID interfaces through Poseidon's HID class. VERIFIED (AROS wikibooks snippet).
 - Analogue axes: ReadJoyPort(unit + JP_TYPE_ANALOGUE) returns two 8-bit axis counters. Only Poseidon's HID class supports it today. VERIFIED (snippet).
 - Known gap: buttons 8-12 are ignored by ReadJoyPort in AROS. VERIFIED (snippet).
@@ -184,14 +207,17 @@ Legend: VERIFIED = read in a fetched source or search snippet. UNVERIFIED = from
   - Source: https://hg.libsdl.org/SDL/file/f6ffac90895c/src/joystick/amigaos/SDL_sysjoystick.c
 
 ### 4.3 Serial (serial.device-compatible)
+
 - A BoingTooth serial device (for example "btserial.device") implementing the Exec serial device interface would let existing terminal programs use SPP. Requires RFCOMM (section 3.3). UNVERIFIED design; not researched in source form.
 - Alternative: keep the Amiga serial port for an external Bluetooth serial adapter (section 1.7).
 
 ### 4.4 Preferences and pairing tool
+
 - A Prefs-style tool (Workbench icon, GadTools UI) for scan, pair, trust, forget. Scan uses HCI Inquiry; pairing uses SSP. UNVERIFIED for the exact commands (from Core spec HCI, memory).
 - PIN entry for legacy devices needs a requester (Intuition).
 
 ### 4.5 Link-key storage in ENVARC:
+
 - Proposed layout: ENVARC:BoingTooth/pairs.dat (or one file per peer). Keys stored in plain text are a security concern; document it. UNVERIFIED design choice.
 - Note the Emu68 AGENTS.md rule: no custom MOVEC/control registers, no new opcodes. Not relevant to ENVARC storage, but the stack must not add any special instruction or A-line/F-line hook. VERIFIED from the project rules.
 
@@ -213,6 +239,7 @@ Sources: https://lore.kernel.org/all/392e6d51-33d6-1585-6582-1397a0c64852@gmail.
 ## 6. Recommendation
 
 ### Options
+
 1. **Build own minimal stack in 68k C/asm.** Scope: HCI H4 over serial, L2CAP (basic mode), SDP (client, minimal server), RFCOMM (optional phase 2), HIDP host, SSP pairing via controller ECDH commands, link-key store, input.device and lowlevel.library glue. Estimated size: low tens of thousands of lines of C (UNVERIFIED estimate). Full control over licence, endianness, memory, and 68k timing.
 2. **Port BTstack.** Rejected: non-commercial clause is incompatible with GPL and with open distribution; commercial license cost; unknown HID host completeness.
 3. **Port Zephyr host.** Rejected for now: Apache-2.0 (incompatible with GPL-2.0-only), heavy kernel dependency, Classic immature.
@@ -221,11 +248,13 @@ Sources: https://lore.kernel.org/all/392e6d51-33d6-1585-6582-1397a0c64852@gmail.
 6. **Port lwBT.** Possible only after checking its license and Classic scope. Keep as a size reference.
 
 ### Recommended path
+
 - Option 1. Write the stack from scratch in 68k C, using the Bluetooth Core spec (HCI, L2CAP, SDP, SMP, SSP) and the HID profile spec as the reference. Read BlueZ's input profile and kernel HIDP for protocol behaviour (it is GPL-2.0-or-later; read, do not copy, unless the project licence is GPL-2.0-or-later and the copy is intended).
 - License compatibility: BoingTooth can be GPL-2.0 or GPL-2.0-or-later if written from scratch. BlueZ code can be used only if the project is GPL-2.0-or-later. Apache-2.0 and the BTstack license cannot be used.
 - Phase plan (suggested): (1) H4 transport and HCI init with BCM firmware load; (2) inquiry and connection; (3) HIDP host for BR/EDR keyboards and mice to input.device; (4) SSP pairing with link-key store; (5) gamepads via ReadJoyPort patch; (6) BLE HOGP; (7) RFCOMM/SPP serial.device.
 
 ### Open questions (UNVERIFIED, need checks)
+
 - Exact BTstack HID host feature list (check source tree in bluekitchen/btstack under src/classic/hid_host.c or similar).
 - lwBT license and Classic scope.
 - Broadcom firmware blob redistribution terms on the Pi.

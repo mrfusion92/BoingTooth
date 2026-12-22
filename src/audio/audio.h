@@ -50,7 +50,7 @@ struct AudInfo {
     ULONG sco_rx_bad;          /* SCO packets with bad status                */
     ULONG sco_overruns;        /* SCO records dropped (RX ring full)         */
     UWORD delay_100us;         /* sink delay report, units of 100 us         */
-    UBYTE volume;              /* A2DP absolute volume 0..127                */
+    UBYTE volume;              /* A2DP absolute volume 0..127, 127 if none   */
     UBYTE abs_volume;          /* TRUE if the sink supports absolute volume  */
 };
 

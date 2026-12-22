@@ -22,7 +22,7 @@
 /* ---- module wrappers ---------------------------------------------------- */
 
 /* P1 reads no settings: the configuration is mapped to the policy here
-   (INTEGRATION G-11). */
+   (P1 section 3). */
 static BTErr mod_hw_init(void)
 {
     const struct BTConfig *c = cfg_get();

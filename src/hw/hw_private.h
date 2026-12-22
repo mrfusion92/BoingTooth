@@ -25,7 +25,7 @@
 /*
  * Internal state, structures and prototypes shared by the files of src/hw/.
  * Nothing outside src/hw/ includes this header. Design: P1-hardware.md
- * sections 4 and 14.
+ * section 4.
  *
  * Context rules: functions marked "any context" touch only registers and the
  * system timer (no Wait, no allocation, no BT_LOG) and may run in an

@@ -98,9 +98,11 @@ set(BTSTACK_SOURCES
     ${BT_BTSTACK_DIR}/src/classic/hfp_gsm_model.c
 )
 
-# STUDY D17: patches/btstack/0001-avdtp-acceptor-big-endian-offset.patch
+# STUDY D17: patches/btstack/0001-avdtp-acceptor-big-endian-offset.patch,
+# 0002-hid-host-disconnect-during-sdp-query.patch
 set(BTSTACK_PATCHED_FILES
     src/classic/avdtp_acceptor.c
+    src/classic/hid_host.c
 )
 
 set(BTSTACK_INCLUDE_DIRS

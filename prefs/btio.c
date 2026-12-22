@@ -48,7 +48,7 @@ static void send_events(void)
 {
     prep(evReq, BTCMD_WAITEVENT, evbuf, sizeof(evbuf));
     evReq->iobt_EventMask = BTEVM_STATE | BTEVM_DISCOVERY | BTEVM_DEVICE |
-                            BTEVM_PAIRING | BTEVM_PAD | BTEVM_ERROR;
+                            BTEVM_PAIRING | BTEVM_PAD | BTEVM_AUDIO | BTEVM_ERROR;
     SendIO((struct IORequest *)evReq);
     ev_pending = TRUE;
 }
@@ -258,6 +258,18 @@ BYTE bio_setscan(UBYTE mode, ULONG timeout_s)
     prep(cmdReq, BTCMD_SETSCAN, NULL, mode);
     cmdReq->iobt_Arg1 = timeout_s;
     DoIO((struct IORequest *)cmdReq);
+    return cmdReq->iobt_Req.io_Error;
+}
+
+BYTE bio_volume(const UBYTE addr[6], ULONG op, UBYTE *vol)
+{
+    prep(cmdReq, BTCMD_VOLUME, NULL, 0);
+    memcpy(cmdReq->iobt_Addr, addr, 6);
+    cmdReq->iobt_Arg1 = op;
+    cmdReq->iobt_Arg2 = *vol;
+    DoIO((struct IORequest *)cmdReq);
+    if (cmdReq->iobt_Req.io_Error == 0)
+        *vol = (UBYTE)cmdReq->iobt_Arg2;
     return cmdReq->iobt_Req.io_Error;
 }
 

@@ -1,10 +1,11 @@
-# BoingTooth — F5 test plan (Raspberry Pi 3A+)
+# BoingTooth — hardware test plan (Raspberry Pi 3A+)
 
-Phase F5 of [STUDY.md](STUDY.md) §7: the code is complete and builds, but has never run on
-hardware. This plan is what you follow at the Amiga. The only test board is a **Raspberry Pi 3A+**
-(BCM2837, CYW43455 / BCM4345C0) in a PiStorm Amiga.
+This plan is what you follow at the Amiga. The only test board is a **Raspberry Pi 3A+** (BCM2837,
+CYW43455 / BCM4345C0) in a PiStorm Amiga. What has already been seen working, by release and by Pi
+model, is in the "Status" section of [README.md](../README.md); the changes made after 2.2 (tests 13
+and 14) have not run on hardware yet. Host tests for a PC are in `tests/host/`.
 
-Rules (from STUDY §7 and AGENTS.md):
+Rules:
 
 - A failure is recorded and reported.
 - Record **measured** values only. If something cannot be measured, write "not measured".
@@ -23,7 +24,8 @@ test points that this build cannot run as written are listed in appendix A.
 
 ### 1.1 Package contents
 
-`dist/BoingTooth-F5-<commit>.lha`; `Install-BoingTooth` copies:
+`BoingTooth-X.Y.lha` (or `.zip`), or the drawer `dist/BoingTooth` of a local build; `Install-BoingTooth`
+copies:
 
 | Destination | Files |
 |---|---|
@@ -31,10 +33,12 @@ test points that this build cannot run as written are listed in appendix A.
 | `DEVS:AHI` | `boingtooth.audio` (only if `DEVS:ahi.device` exists) |
 | `DEVS:AudioModes` | `BOINGTOOTH` (modes "BoingTooth:HiFi 16 bit stereo++", "BoingTooth:16 bit stereo++") |
 | `DEVS:Firmware/BoingTooth` | `BCM43430A1.hcd`, `BCM43430B0.hcd`, `BCM4345C0.hcd`, `BCM4345C5.hcd`, `LICENSE.cypress` |
-| `C:` | `BoingTooth` |
+| `DEVS:Networks` | `wifipi.device` with the 3A+ fix (offered only if WiFiPi.device is installed; the original is kept as `wifipi.device.orig`) |
+| `C:` | `BoingTooth`, `BTObex` (+ icon) |
 | `SYS:Prefs` | `BoingTooth` (+ icon) |
-| `ENVARC:BoingTooth`, `ENV:BoingTooth` | created empty |
-| chosen drawer `/BoingTooth` | documents, incl. the sample `btserial.config` |
+| `ENVARC:BoingTooth` | the sample `btserial.config` and `BTObex.prefs`, only if there are none yet |
+| the chosen inbox (`SYS:BTInbox`) | created if missing |
+| chosen drawer `/BoingTooth` | documents |
 
 Files the driver creates at run time: `ENV:`/`ENVARC:BoingTooth/BoingTooth.prefs` (settings),
 `ENV:`/`ENVARC:BoingTooth/btstack.tlv` (link keys), `ENV:`/`ENVARC:BoingTooth/Devices` (+
@@ -43,9 +47,8 @@ Files the driver creates at run time: `ENV:`/`ENVARC:BoingTooth/BoingTooth.prefs
 
 ### 1.2 Prerequisites
 
-- PiStorm with Emu68 that provides `devicetree.resource` and `mailbox.resource` (without
-  `devicetree.resource` or `mailbox.resource` the log says
-  "mailbox.resource not found"). Write down the Emu68 version shown at boot.
+- PiStorm with Emu68 that provides `devicetree.resource` and `mailbox.resource` (without them the
+  log says "mailbox.resource not found"). Write down the Emu68 version shown at boot.
 - AmigaOS 3.1 or newer. AHI 4 or newer installed **before** the installer for tests 9–10.
 - **`WiFiPi.device` off** until test 11: do not start the network stack or anything else that opens
   it (it re-powers the shared combo chip).
@@ -95,8 +98,9 @@ Copy RAM:info.txt RAM:bt#?.log RAM:BoingTooth.btsnoop TO <drawer on disk>
 ```
 
 The snoop can also be switched during a test: `BoingTooth SNOOP ON [FILE=path]` /
-`BoingTooth SNOOP OFF`, or turned on for one start with `BoingTooth START SNOOP [FILE=path]`. Add `BTLOG=3` to START to copy BTstack's own error and info messages
-into the log.
+`BoingTooth SNOOP OFF`, or turned on for one start with
+`BoingTooth START SNOOP [FILE=path]`. Add `BTLOG=3` to START to copy BTstack's own error and info
+messages into the log.
 
 ### 1.5 START options and how they apply
 
@@ -144,6 +148,7 @@ default 15 s), 10 error, 20 device cannot be opened.
 `HCI_Reset` / `Read_Local_Version` at 115200.
 
 **Steps**
+
 1. Logging as in 1.4 (Shell 2 running `BoingTooth LOG FOLLOW TO=RAM:bt.log`).
 2. Shell 1: `BoingTooth START WAIT TIMEOUT=30`.
 3. While it is starting, run `BoingTooth INFO` once: it must answer at once (controller
@@ -155,6 +160,7 @@ working"; log line `controller BCM4345C0: manufacturer 0x000f, … LMP … sub 0
 "Chip LMP subversion 0x6119, manufacturer 15".
 
 **Record** (log lines from module `hw` / `port`):
+
 - `board …, revision …(type …), SoC …, device tree …` — expected type 0x0E, BCM2837 [P1 T1].
 - `UART bus … cpu … (…), FIFO …` — expected bus 0x7E201000 → cpu 0xF2201000, FIFO 16.
 - `power: kind … pin … (…), second line …; LPO …; flow wired …` and INFO "Power expander pin N
@@ -174,6 +180,7 @@ working"; log line `controller BCM4345C0: manufacturer 0x000f, … LMP … sub 0
 - `controller working after N ms` (time from power-on to working) [P2-T1, T3.1].
 
 **On failure**
+
 - `mailbox.resource not found`, `no usable Bluetooth hardware …`, `no PL011 at …` → the board or
   device tree is not what the design expects: **stop and report** (log + INFO).
 - `power: cannot raise the power line` → **stop and report** (STUDY §9.1).
@@ -193,6 +200,7 @@ working"; log line `controller BCM4345C0: manufacturer 0x000f, … LMP … sub 0
 and stable.
 
 **Steps**
+
 1. From the test 1 log (same run).
 2. BD_ADDR: INFO "Address … (source)". Reboot, start again, compare. Boot the same Pi once in
    Raspberry Pi OS and note the address shown by `bluetoothctl show` (or `hciconfig`) [P1 T13].
@@ -204,6 +212,7 @@ and stable.
    INFO "Timing run loop timer late, worst N ms" [P2-T8].
 
 **Pass**
+
 - `firmware DEVS:Firmware/BoingTooth/BCM4345C0.hcd: N bytes, M commands`, `firmware downloaded in
   N ms`, `running firmware: HCI rev 0x…, LMP sub 0x…` with values different from the ROM values of
   test 1; INFO "Firmware" names the file [P2-T4].
@@ -221,8 +230,9 @@ BD_ADDR (`controller BD_ADDR …`), address in use, INFO source (chip/MAC/serial
 address; return code of START without firmware; Timing worst ms.
 
 **On failure**
+
 - `UART baud change refused` or bring-up fails after the change → `BoingTooth STOP`,
-  `BoingTooth START WAIT BAUD=921600`, then `BAUD=115200` (record which works) [P2 C6].
+  `BoingTooth START WAIT BAUD=921600`, then `BAUD=115200` (record which works) [P2 §6.2, §6.5].
 - `firmware … rejected` / `unusable` → report the log; try step 4.
 - Download errors that repeat with every BAUD and transport → **stop and report**.
 
@@ -256,6 +266,7 @@ any `self-test: …` line, Traffic errors. Answer STUDY §9.4: any rx errors, `T
 `DMA … error: continuing with …` lines.
 
 **On failure**
+
 - A self-test warning with automatic fallback is a **pass** for this test (record it).
 - `DMA transmit/receive error: continuing with …` during traffic → record; repeat 3b to confirm.
 - Only 3d works → continue, but mark it: audio (test 9) may be limited; report.
@@ -268,6 +279,7 @@ any `self-test: …` line, Traffic errors. Answer STUDY §9.4: any rx errors, `T
 [T3.2, T3.3, T3.4] [T3.14, T3.16] [T7.9, T7.10]
 
 **Steps**
+
 1. Prefs: tick "Visible to other devices"; on the phone search for Bluetooth devices; wait for
    the visible window to end (default 180 s) [T3.2].
 2. Prefs: `Search` with the phone, a classic keyboard and a BLE device in pairing mode [T3.3,
@@ -293,6 +305,7 @@ quitting never hang; the list refreshes after the menu is released; the unknown 
 T7.5, T7.6, T7.11, T7.13, T7.15]
 
 **Steps**
+
 1. Pairing with each method [T7.15]: phone numeric comparison, both directions (Amiga-initiated,
    and phone-initiated with "Visible" on) [T3.5]; classic keyboard: passkey shown, typed on the
    keyboard [T3.6]; mouse/headset Just Works [T3.7]; old PIN device if any ("Allow PIN pairing
@@ -337,6 +350,7 @@ used`; repeat rate; anything unmapped (`unmapped usage 0x..`).
 [6a–6f]
 
 **Steps**
+
 1. Pair each available pad (DualShock 4, 8BitDo in D-input and Switch mode, Switch Pro). Prefs
    device settings: "Gamepad port", "Gamepad layout".
 2. Main window: tick "Gamepads as CD32 pads (lowlevel.library)" (log `ReadJoyPort patch
@@ -383,6 +397,7 @@ is there yet); copy it to `ENV:BoingTooth/btserial.config` (or reboot) and edit 
 default. Amiga side: a terminal program on `btserial.device`; PC: BlueZ tools.
 
 **Steps / pass**
+
 1. `sdptool browse <amiga addr>` shows "BoingTooth Serial", SPP, RFCOMM 1; with `SERIALSERVICE=0`
    in `BoingTooth.prefs` (STOP/START) it is absent [1].
 2. `rfcomm connect` from the PC to channel 1 → text both ways on unit 0; unpaired PC → pairing
@@ -409,6 +424,7 @@ default. Amiga side: a terminal program on `btserial.device`; PC: BlueZ tools.
 [A1–A11] [P2-T16] [P1 T9, T10] [T3.12]
 
 **Steps**
+
 1. Pair stereo headphones; device setting "Default audio output"; INFO lists them [A1]. From a
    PC/phone SDP browser: A2DP source, AVRCP, HFP AG records.
 2. AHI prefs: select `BoingTooth:HiFi 16 bit stereo++`; play 44.1 kHz audio for 5 min [A2]; then
@@ -430,7 +446,7 @@ errors after 10 min.
 **Record:** rate, bitpool, frames per packet, load permille, underruns, CPU %, latency ms, restart
 delay, which baud/transport combinations work, reconnect back-off times (2/10/30 s).
 
-**On failure:** underruns → repeat at `BAUD=921600` and with "Audio quality" Medium/Low;
+**On failure:** underruns → repeat at `BAUD=921600` and with "Audio quality" Standard/Low;
 `A2DP stream setup failed …` → snoop; only polling available and audio breaks → report (hardware
 limit question from test 3).
 
@@ -439,6 +455,7 @@ limit question from test 3).
 [H1–H7] [P2-T7] (STUDY §9.7)
 
 **Steps**
+
 1. Pair an HFP headset. Uncheck "Wideband microphone (mSBC)" (CVSD); record with an AHI recorder
    on the BoingTooth mode, save a WAV [H1]. Check log `SCO routed over HCI, status 0x..` [P2-T7]
    and `HFP audio up: …, N bytes per SCO packet`.
@@ -454,7 +471,7 @@ SCO released and A2DP back.
 per-headset results. **STUDY §9.7 answer:** SCO over the UART on BCM4345C0 yes/no.
 
 **On failure:** route status ≠ 0 or no SCO data with every transport → hardware limit: record
-and report (no workaround in F5).
+and report.
 
 ### Test 11 — Everything at once, with and without `WiFiPi.device`
 
@@ -462,6 +479,7 @@ and report (no workaround in F5).
 T3.21] [T7.7, T7.17, T7.18]
 
 **Steps**
+
 1. Keyboard + mouse + pad + headphones (+ SPP link from the phone that also has HFP) at once,
    30 min [11, X1, P5 16]; up to 7 links, then an 8th [T3.15].
 2. `BoingTooth INFO`: Stack used [T7.17, P2-T12]; prefs and a `btserial.device` client open
@@ -475,7 +493,8 @@ T3.21] [T7.7, T7.17, T7.18]
    `BoingTooth STOP`, `BoingTooth START WAIT RESET`) → `baud hunt: trying …` /
    `baud hunt: controller answers at … baud` [P2-T11].
 6. Start the network stack so that `WiFiPi.device` initialises **after** BoingTooth [P1 T12,
-   P2-T15]; then repeat step 1 with Wi-Fi traffic [X2, A11].
+   P2-T15]; then repeat step 1 with Wi-Fi traffic [X2, A11], on a 2.4 GHz and on a 5 GHz network. The
+   log must have `A2DP link priority high, status 0x00`; keep its `device: ...` lines.
 
 **Pass:** no lost key-ups, input latency subjectively unchanged; 8th link rejected; stack used
 < 24 KB of 32 KB; no crash with two clients; power cycles reconnect each time; no memory lost
@@ -491,9 +510,9 @@ result (STUDY §9.6), not as a test 1 failure.
 
 ---
 
-### Test 12 — File exchange (`C:BTObex`, Object Push; second cycle)
+### Test 12 — File exchange (`C:BTObex`, Object Push)
 
-[STUDY-FILES §9] [P5 §16.7 items 1–6] [P8 §17 items 1–7]
+[P5 §16.7 items 1–6] [P8 §17 items 1–7]
 
 **Setup:** installer with "Start file exchange at boot" (inbox `SYS:BTInbox`), or by hand
 `Stack 16384` then `Run >NIL: C:BTObex SERVE`. Peers: an Android phone, a Windows 10/11 PC, a Linux PC
@@ -501,6 +520,7 @@ with BlueZ (`obexctl` or Blueman). The phone and the Linux PC are paired; mark o
 them *trusted* in the preferences.
 
 **Steps / pass**
+
 1. `sdptool browse <amiga addr>` with `SERVE` running: "BoingTooth Object Push" on RFCOMM 3,
    no File Transfer record; after `BTObex STOP` it is gone and an OPP connect is refused
    [P5 1, 2].
@@ -509,9 +529,12 @@ them *trusted* in the preferences.
    reports failure, no file; no answer for 30 s → refused.
 3. Windows "Send or receive files via Bluetooth": send to the Amiga; "Receive a file" while
    `BTObex SEND FILES=… TO=<pc>` runs.
-4. `BTObex SEND` of 3 files to Android; Workbench drop of 3 files and a drawer on the AppIcon
-   (drawer skipped); Tools menu "Send to Bluetooth device…" with selected icons; two drops
-   queued [P8 6].
+4. `BTObex SEND` of 3 files to Android; new installation: no AppIcon, but the menu
+   items are there, also after a boot with `SERVE` in `S:User-Startup`: in a "Bluetooth" menu on
+   AmigaOS 3.5 or newer, in Tools on 3.1. "Send to Bluetooth device…" with selected icons. Tick
+   ""Bluetooth" icon on Workbench" in the preferences: the AppIcon appears, the menu stays; drop
+   3 files and a drawer on it (drawer skipped); two drops queued [P8 6]. `BTObex STOP`: menu and
+   icon are gone.
 5. Names and limits [P8 2, 3]: accented name, 60-character name on an FFS partition (shortened),
    same name twice (`_2`), vCard without name, name with `:`; `MAXSIZE` and a full volume →
    refused, no `.part` left.
@@ -543,6 +566,7 @@ These changes come from a review of the code and have been compiled and, where a
 transfer path and the files that hold the pairings. **Back up `ENVARC:BoingTooth` before step 1.**
 
 **Steps / pass**
+
 1. Transfer path, DMA receive (default START): connect, type, 10 MB file exchange with checksum,
    A2DP for 10 minutes. No receive or DMA errors and no `HCI hardware error` in the log. Repeat the
    file exchange with `NODMA` for comparison [P1 11].
@@ -573,6 +597,7 @@ transfer path and the files that hold the pairings. **Back up `ENVARC:BoingTooth
     call during playback still pauses and resumes it.
 11. Audio driver: compare CPU load with 2.2 for A2DP (codec built with `-O2`, new mixing loops) and
     listen for artefacts at 44.1 and 48 kHz, volume below 100 %, mono and stereo modes.
+    Setting the AHI output volume and the input gain from a program takes effect.
 12. `btserial.device`: a 1 MB transfer each way with checksum, with and without xON/xOFF.
 13. Pair during a reconnection: with a headset paired and switched off, reboot and pair another
     classic device within the first 30 s: it pairs (log: "pairing waits for another connection
@@ -587,6 +612,54 @@ transfer path and the files that hold the pairings. **Back up `ENVARC:BoingTooth
 
 **On failure:** `BoingTooth LOG`, snoop file, copies of the files in `ENV:`/`ENVARC:BoingTooth`.
 
+### Test 14 — Volume, reconnection, Broadcom packets, rollover (after test 13)
+
+Tested on a PC only (`make -C tests/host`: `h4`, `kbd`, `hidconn`, `hidhost`, `volume`, `pacing`). None has run on
+hardware. **Back up `ENVARC:BoingTooth` first**: `btstack.tlv` gets new records. Log level Info,
+Debug for step 5.
+
+**Steps / pass**
+
+1. Search with music playing (A2DP), three times, to the end of each search. No `invalid H4 packet
+   type(s)` line, no UART re-open, no gap in the music at the end of the search, `INFO` counts no new
+   errors [P2 §5.4.1]. A line `H4 packet type 0x.. of the chip's own: passed over` is fine: write
+   down the type.
+2. `STOP` / `START` ten times and one cold boot: always up; on a board of issue #3 this is the test
+   that a wrong offset is still found.
+3. Headphones: set a low volume with their buttons, switch them off, reboot, let them connect. The
+   volume is the same [P6 §4.6a]. Preferences → *Device...*: the slider shows it; moving the slider
+   while AHI plays changes it at once, their buttons move the slider. Switch them off with the
+   window open: the slider is ghosted, and comes back about a second after they reconnect.
+4. Headphones or speaker without absolute volume, if at hand: slider ghosted, AHI volume works.
+5. Classic mouse (and keyboard, if at hand), paired before: connect once (log at Debug:
+   `descriptor stored`), switch off and on. The log says `ready: ... stored descriptor`; the pointer
+   moves, and the first key arrives, at once. The Caps Lock LED is right within a few
+   seconds. Repeat after a
+   reboot. Record the time from switching on to the first reaction, 2.2 against this build.
+6. *Forget* that device and pair it again: works; the first connection does not say `stored
+   descriptor`. Forget a connected and a disconnected device: no freeze.
+7. Keyboard: hold five or six letters until no more are accepted, then press and release Shift and
+   Ctrl: the qualifiers follow (`Keyshow` or an editor), the held keys do not change, nothing sticks.
+8. Disconnect during the connection: switch a paired classic mouse or keyboard on and press
+   *Disconnect*, next time *Forget*, within the first second; several times, also with music playing.
+   Bluetooth goes on working, no `assert` line in the log, the device can connect or be paired again
+   [P4 §5 fact 8].
+9. DualShock 4, if at hand: reconnect; light bar and battery as after pairing.
+10. Music with Wi-Fi connected to a 2.4 GHz network, 10 min idle and 10 min with a download, this
+    build against 2.2; then a 5 GHz network. Log at Info: `A2DP link priority high, status 0x00`
+    after the start, `normal` after a pause [P6 §4.4]. Count the interruptions and keep the
+    `device: ...` lines.
+10. Signal: connect a classic device and, if at hand, an LE one. Within a few seconds the preferences show
+    one to three bars next to "Connected". Note `BoingTooth INFO` ("signal good (0 dB)") next to the Pi, at
+    5 m and behind a wall; the bars follow within 5 s and disappear at disconnection. Repeat with music
+    playing: no gaps [T3.22].
+
+**Record:** packet types of step 1, headphone models with and without absolute volume, times of step 5,
+signal values of step 10 (they decide whether the limits between the levels are right).
+
+**On failure:** `BoingTooth LOG` at Debug, snoop file, copy of `ENVARC:BoingTooth/btstack.tlv`
+(it contains the pairing keys: do not publish it).
+
 ## 4. STUDY §9 questions → tests
 
 | §9 | Question | Answered by |
@@ -598,7 +671,6 @@ transfer path and the files that hold the pairings. **Back up `ENVARC:BoingTooth
 | 5 | Which expander pin on the 3A+, shared with Wi-Fi? (Zero 2 W/3B) | Test 1 (INFO Power pin and flags), test 11 (WiFiPi). Zero 2 W and 3B: not testable on the 3A+ |
 | 6 | Coexistence with `WiFiPi.device` | Test 11 (steps 6) |
 | 7 | SCO over the UART (`0xFC1C`) on BCM4345C0 | Test 10 ([H1], [P2-T7]) |
-| 8 | Firmware EULA | Resolved, no test |
 
 ---
 
@@ -625,6 +697,7 @@ Fill one row per run; add rows for sub-runs (e.g. 3a–3d, per device).
 | 11 All at once / WiFiPi | | stack used, Avail delta, resets, recovery, WiFiPi behaviour | |
 | 12 File exchange | | peers, rates in/out, dropouts during A2DP, items run | |
 | 13 Fixes after 2.2 | | load and rates against 2.2, OS versions, items run | |
+| 14 Volume, reconnection | | H4 types seen, headphone models, reconnection times, items run | |
 
 ---
 
@@ -632,10 +705,7 @@ Fill one row per run; add rows for sub-runs (e.g. 3a–3d, per device).
 
 | Design item | What the code has | Use in this plan |
 |---|---|---|
-| START switch `NOLEGACYIRQ` / `LEGACYIRQ` (P1 §20.7, old INTEGRATION option b) | Not present (D16); `NOIRQ` turns off both interrupt paths | `NOIRQ` |
-| "INFO prints every HWInfo / PortInfo field" (P1 §20.7, P2 R7.8) | INFO shows a summary; preflight max, firmware commands/time, SCO route status are only in the log; self-test results only as warnings and the chosen TX/RX mode; rx overrun/framing only as one error count; `tx_timeouts` only as `TX stalled` lines | read the log lines named in each test |
-| 1000 × `Read_Local_Version` [P1 T8] | No tool | 10-min idle + error counters (test 2 step 5) |
-| Audio values in INFO [A2, P6 R7.4] | INFO "Audio" line: A2DP/HFP state, codec, bitpool max, rate, underruns, drops; SCO and congestion values only in the log (`A2DP stream: …`, `client: load …`) | INFO plus log lines |
-| Reboot keys Ctrl + LGUI + RGUI [5e, P1 T11] | Code uses Ctrl + Alt + Del (STUDY §7 test 5) | Ctrl + Alt + Del |
-| `CFG_KEYREPEAT` [5c]; `AudioQuality` / `HFPWideband` files (P6 R7.5) | Keys `KEYREPEAT=`, `AUDIOQUALITY=`, `WIDEBAND=` in `BoingTooth.prefs`; the last two also in `Settings...` | as stated in tests 5, 9, 10 |
-| `PADREAD` check [6a], stream ops such as `FORCECVSD` | Device commands only; no CLI tool in the package | needs an API test program, else "blocked" |
+| 1000 × `Read_Local_Version` [P1 T8] | No tool | 10 minutes idle + error counters (test 2 step 5) |
+| Firmware, preflight and SCO values [P2-T2, P2-T4, P2-T7], self-test results [P1 T6, T7] | INFO shows a summary; the preflight maximum, firmware commands and time and the SCO route status are only in the log; self-test results only as warnings and as the chosen TX/RX mode; rx overrun and framing only as one error count; TX timeouts only as `TX stalled` lines | read the log lines named in each test |
+| Audio values in INFO [A2] | INFO "Audio" line: A2DP/HFP state, codec, bitpool max, rate, underruns, drops; SCO and congestion values only in the log (`A2DP stream: …`, `client: load …`) | INFO plus log lines |
+| `BTCMD_PADREAD` check [6a], stream actions such as `BTSCTL_FORCECVSD` | Device commands only; no CLI tool in the package | needs an API test program, else "blocked" |

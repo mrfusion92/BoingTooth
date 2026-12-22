@@ -39,6 +39,7 @@ static int pad_closed;
 void pad_close(BYTE slot) { pad_closed++; }
 ULONG hid_quirk_map_button(const struct HidDev *d, UWORD button) { return button >= 1 && button <= 32 ? 1UL << (button - 1) : 0; }
 
+UBYTE hid_cl_known[HID_MAX_DEVS][HIDC_DESC_MAX];
 static const UBYTE *cur_desc;
 static UWORD cur_len;
 const UBYTE *hid_descriptor_storage_get_descriptor_data(uint16_t cid) { return cur_desc; }
