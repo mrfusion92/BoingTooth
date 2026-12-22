@@ -6,8 +6,10 @@ env:
   BUILD_TYPE: Release
   # The BTstack pin. Moving it is deliberate: change it here and in the submodule together.
   BTSTACK_PIN: 80847419689c627717684551d3dde0e8c47299cf
-  # AHI developer files (m68k-amigaos-ahidev.lha, Aminet driver/audio)
+  # AHI developer files (m68k-amigaos-ahidev.lha, Aminet driver/audio). The mirror is
+  # used when aminet.net does not answer; the checksum is the same for both.
   AHI_SDK_URL: https://aminet.net/driver/audio/m68k-amigaos-ahidev.lha
+  AHI_SDK_MIRROR_URL: https://ftp.fau.de/aminet/driver/audio/m68k-amigaos-ahidev.lha
   AHI_SDK_SHA256: de3571879210ad9ca179fbbc7a8c0591dfd0b673d6785657d8796fc1d7a147ec
 
 jobs:
@@ -36,8 +38,17 @@ jobs:
       run: |
         apt-get update && apt-get install -y --no-install-recommends lhasa patch zip curl
         mkdir -p "$RUNNER_TEMP/ahisdk-dl" "$RUNNER_TEMP/ahisdk"
-        curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o "$RUNNER_TEMP/ahisdk-dl/ahidev.lha" "$AHI_SDK_URL"
-        echo "$AHI_SDK_SHA256  $RUNNER_TEMP/ahisdk-dl/ahidev.lha" | sha256sum -c -
+        ahi_ok=
+        for url in "$AHI_SDK_URL" "$AHI_SDK_MIRROR_URL"; do
+          if curl -fsSL --connect-timeout 20 --max-time 120 --retry 2 --retry-all-errors --retry-delay 5 \
+                  -o "$RUNNER_TEMP/ahisdk-dl/ahidev.lha" "$url" &&
+             echo "$AHI_SDK_SHA256  $RUNNER_TEMP/ahisdk-dl/ahidev.lha" | sha256sum -c -; then
+            ahi_ok=1
+            break
+          fi
+          echo "::warning::AHI developer files: no valid download from $url"
+        done
+        test -n "$ahi_ok"
         # lhasa by name: the image's own "lha" (LHa for UNIX) comes first in PATH
         # and stops with an iconv() failure on the Latin-1 names in the archive
         # (e.g. "español.ct").

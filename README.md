@@ -259,15 +259,31 @@ The design documents are in [docs/](docs/): [STUDY.md](docs/STUDY.md) (decisions
 
 You need:
 
-- Bebbo's `m68k-amigaos-gcc` (the Docker image `amigadev/crosstools:m68k-amigaos` has it);
-- CMake 3.14 or newer, `patch` and `sfdc`;
+- `m68k-amigaos-gcc` 16.2 from
+  [AmigaPorts](https://github.com/AmigaPorts/m68k-amigaos-gcc), the compiler that GitHub Actions
+  uses. It includes `sfdc`;
+- CMake 3.14 or newer and `patch`;
 - the AHI developer files.
 
-Commands:
+To build the compiler from source (no container needed; its
+[manual](https://github.com/AmigaPorts/m68k-amigaos-gcc/blob/master/doc/build.md) lists the
+packages it needs):
+
+    git clone https://github.com/AmigaPorts/m68k-amigaos-gcc
+    cd m68k-amigaos-gcc
+    make update
+    make -j$(nproc) binutils gcc sfdc ndk libnix libgcc PREFIX=$HOME/m68k-amigaos
+    make sdk-ahi                              # the AHI developer files
+
+The Docker image `amigadev/crosstools:m68k-amigaos` has the same compiler ready to use.
+
+To build BoingTooth:
 
     git clone --recursive <this repository>
+    cd BoingTooth
     cmake -B build -DCMAKE_TOOLCHAIN_FILE=cmake/m68k-amigaos.cmake \
-          -DAHI_SDK_INCLUDE_DIR=<dir containing devices/ahi.h>
+          -DM68K_TOOLCHAIN_PATH=$HOME/m68k-amigaos \
+          -DAHI_SDK_INCLUDE_DIR=$HOME/m68k-amigaos/m68k-amigaos/include
     cmake --build build -j
     cmake --install build --prefix out        # the archive layout, in out/BoingTooth
 
