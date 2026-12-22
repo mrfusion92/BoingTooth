@@ -618,6 +618,8 @@ devices that use their identity address (F5 test T3.18 decides).
 | Page from device (incoming ACL of trusted record) | after 4 s, job `JOB_INCOMING` for `autoconnect` profiles flagged `CORE_PROF_F_CONNECT_ON_INCOMING` that the device did not open itself | — |
 
 Jobs are not started while discovery or pairing is running; they wait (no attempt is consumed).
+A job that is already running when a pairing starts finishes its current page (5 s at most) and then
+waits before it pages again; the classic pairing starts when no outgoing ACL is being set up.
 
 ### 7.6 Records ↔ key DB reconciliation (`core_rec_reconcile`, at every `ON`)
 

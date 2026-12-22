@@ -79,6 +79,7 @@
 #define CORE_PAIR_REPLY_MS          29000
 #define CORE_PAIR_GUARD_MS          60000
 #define CORE_LE_CONNECT_MS          10000
+#define CORE_PAIR_WAIT_MS           100     /* poll while another device is paged */
 #define CORE_SDP_GUARD_MS           15000
 #define CORE_LE_NAME_MS             5000
 #define CORE_PROF_STEP_MS           20000   /* one profile connect */
@@ -400,6 +401,7 @@ BTErr core_pair_reply(const UBYTE addr[6], ULONG request_id, ULONG accept,
 BTErr core_unpair(const bd_addr_t a, UBYTE bd_type, ULONG flags, struct IOBTReq *io);   /* flags: BTUNPAIRF_* */
 BOOL  core_pair_allowed(const bd_addr_t a, UBYTE bd_type);
 BOOL  core_pair_active(void);
+BOOL  core_pair_waiting(const bd_addr_t a);  /* local pairing of a not started yet: another page is running */
 void  core_pair_abort(BTErr why);
 void  core_pair_post_authorize(const bd_addr_t a, UBYTE bd_type, const struct CoreProfile *p);
 void  core_pair_on_event(const uint8_t *pkt, uint16_t size);

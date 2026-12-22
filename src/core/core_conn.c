@@ -264,6 +264,8 @@ int core_conn_accept_filter(bd_addr_t a, hci_link_type_t t)
         return core_link_find(a, BD_ADDR_TYPE_ACL) != NULL;
     if (core_link_count() >= CORE_MAX_LINKS)
         return 0;
+    if (core_pair_waiting(a))
+        return 0;                                   /* we page it in a moment: one connection, not two */
     r = core_rec_find(a, BD_ADDR_TYPE_ACL);
     if (r && !(r->flags & CORE_RECF_PENDING)) {
         if (!core_rec_trusted(r))
@@ -487,6 +489,13 @@ static void job_step(struct CoreJob *j)
             le_direct = TRUE;
             job_phase = JP_LINK;
             job_arm(CORE_LE_CONNECT_MS);
+            return;
+        }
+
+        if (!l && core_pair_active() && j->reason != JOB_PAIRED) {
+            job_cur = NO_JOB;                       /* would page during a pairing: job_run() resumes it later */
+            job_phase = JP_IDLE;
+            job_arm(POLL_MS);
             return;
         }
 
@@ -978,7 +987,8 @@ LONG core_conn_disconnect(const bd_addr_t a, UBYTE bd_type, ULONG mask, struct I
 
     if (mask) {
         if (up == 0) {
-            pend_complete(idx, BT_OK);
+            p->in_use = 0;                          /* the return value replies to io, once */
+            p->io = NULL;
             return BT_OK;
         }
         for (i = 0; i < CORE_MAX_PROFILES; i++)

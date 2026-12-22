@@ -574,8 +574,12 @@ transfer path and the files that hold the pairings. **Back up `ENVARC:BoingTooth
 11. Audio driver: compare CPU load with 2.2 for A2DP (codec built with `-O2`, new mixing loops) and
     listen for artefacts at 44.1 and 48 kHz, volume below 100 %, mono and stereo modes.
 12. `btserial.device`: a 1 MB transfer each way with checksum, with and without xON/xOFF.
-13. `BoingTooth STOP` while another program holds the device: "still in use" text, return code 5.
-14. Only if a board without flow control lines is at hand (not the 3A+): the log shows the failed CTS
+13. Pair during a reconnection: with a headset paired and switched off, reboot and pair another
+    classic device within the first 30 s: it pairs (log: "pairing waits for another connection
+    attempt"), and the headset is tried again afterwards. *Forget* a paired device that is not
+    connected: the preferences go on working.
+14. `BoingTooth STOP` while another program holds the device: "still in use" text, return code 5.
+15. Only if a board without flow control lines is at hand (not the 3A+): the log shows the failed CTS
     check once, later UART opens say "flow control off", and the main rate stays within the reduced
     limit [P1 8].
 

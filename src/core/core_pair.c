@@ -51,7 +51,8 @@ static UBYTE  digits;
 static bd_addr_t linger_addr;
 static UBYTE  linger_type;
 static BOOL   linger_set;
-static btstack_timer_source_t le_timer, linger_timer;
+static btstack_timer_source_t le_timer, linger_timer, bond_timer;
+static BOOL   bond_wait;                            /* gap_dedicated_bonding() waits for another page to end */
 
 static void finish(BTErr err);
 static void post_pair_event(UWORD type, UBYTE method, ULONG value, UBYTE reqflags, UBYTE ndigits);
@@ -80,6 +81,11 @@ static BOOL same_addr(const bd_addr_t a)
 BOOL core_pair_active(void)
 {
     return core_pairing.active != 0;
+}
+
+BOOL core_pair_waiting(const bd_addr_t a)
+{
+    return bond_wait && same_addr(a);
 }
 
 static void get_name(const bd_addr_t a, UBYTE bt, char *out, ULONG size)
@@ -143,6 +149,8 @@ static void pairing_clear_timers(void)
     core_timer_stop(&core_pairing.reply_timer);
     core_timer_stop(&core_pairing.guard_timer);
     core_timer_stop(&le_timer);
+    core_timer_stop(&bond_timer);
+    bond_wait = FALSE;
 }
 
 static void guard_timeout(btstack_timer_source_t *t)
@@ -463,6 +471,9 @@ static void finish(BTErr err)
         return;
     if (timed_out && err != BT_OK)
         err = BTERR_TIMEOUT;
+    if (err != BT_OK)                               /* the user sees only a general text: keep the code */
+        CORE_LOG(BTLOG_WARN, "pairing with %s failed: %s (%ld)", bd_addr_to_str(core_pairing.addr),
+                 err_name(err), (long)err);
 
     pairing_clear_timers();
     io = core_pairing.io;
@@ -520,7 +531,7 @@ void core_pair_abort(BTErr why)
         send_answer(pp, FALSE, 0, NULL, 0);
     }
     if (core_pairing.local && core_pairing.transport == CORE_TRANSPORT_CLASSIC &&
-        core_pairing.state <= PS_AUTH && core_pairing.handle == HCI_CON_HANDLE_INVALID) {
+        core_pairing.state <= PS_AUTH && core_pairing.handle == HCI_CON_HANDLE_INVALID && !bond_wait) {
         memcpy(ghost_addr, core_pairing.addr, 6);   /* BTstack still pages: refuse what follows */
         ghost = TRUE;
     }
@@ -710,6 +721,44 @@ static void le_connect_timeout(btstack_timer_source_t *t)
     }
 }
 
+/* An outgoing classic connection is being set up. The controller pages one device
+   at a time and BTstack does not serialise its create-connection commands
+   (ENABLE_HCI_SERIALIZED_CONTROLLER_OPERATIONS keeps the command buffer reserved
+   for ever with an asynchronous transport such as H4, so it is not an option). */
+static BOOL classic_paging(void)
+{
+    btstack_linked_list_iterator_t it;
+
+    hci_connections_get_iterator(&it);
+    while (btstack_linked_list_iterator_has_next(&it)) {
+        const hci_connection_t *c = (const hci_connection_t *)btstack_linked_list_iterator_next(&it);
+
+        if (c->address_type == BD_ADDR_TYPE_ACL &&
+            (c->state == SEND_CREATE_CONNECTION || c->state == SENT_CREATE_CONNECTION))
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static void bond_timeout(btstack_timer_source_t *t)
+{
+    bd_addr_t a;
+    int st;
+
+    UNUSED(t);
+    if (!bond_wait)
+        return;
+    if (classic_paging()) {                         /* ends by itself: page timeout, 5 s */
+        core_timer_start(&bond_timer, CORE_PAIR_WAIT_MS, bond_timeout, NULL);
+        return;
+    }
+    bond_wait = FALSE;
+    memcpy(a, core_pairing.addr, 6);
+    st = gap_dedicated_bonding(a, 0);
+    if (st != 0)
+        finish(core_err_from_hci((UBYTE)st));
+}
+
 BTErr core_pair_start(const bd_addr_t a, UBYTE bd_type, ULONG pflags, struct IOBTReq *io)
 {
     struct CoreRecord *r;
@@ -742,7 +791,15 @@ BTErr core_pair_start(const bd_addr_t a, UBYTE bd_type, ULONG pflags, struct IOB
     sess_begin(addr, bt, TRUE, h, pflags, io);
 
     if (!le) {
-        int st = gap_dedicated_bonding(addr, 0);
+        int st;
+
+        if (classic_paging()) {                     /* e.g. the reconnection of an absent headset */
+            CORE_LOG(BTLOG_INFO, "pairing waits for another connection attempt");
+            bond_wait = TRUE;
+            core_timer_start(&bond_timer, CORE_PAIR_WAIT_MS, bond_timeout, NULL);
+            return io ? DEV_HELD : BT_OK;
+        }
+        st = gap_dedicated_bonding(addr, 0);
 
         if (st != 0) {
             BTErr e = core_err_from_hci((UBYTE)st);
@@ -1121,19 +1178,11 @@ BTErr core_unpair(const bd_addr_t a, UBYTE bd_type, ULONG flags, struct IOBTReq 
         }
     }
     unp_step();
-    /* the request may have completed inside unp_step() */
-    if (held) {
-        BOOL still = FALSE;
-        UBYTE k;
-
-        if (io == up_all_io)
-            still = TRUE;
-        for (k = 0; k < uq_n; k++)
-            if (uq[k].io == io)
-                still = TRUE;
-        return still ? DEV_HELD : BT_OK;
-    }
-    return BT_OK;
+    /* A device without a link is forgotten inside unp_step(), which has then
+       already replied to the request: BT_OK here would reply a second time and
+       corrupt the client's reply port. DEV_HELD is right in both cases, the
+       dispatcher holds only a request that is still active. */
+    return held ? DEV_HELD : BT_OK;
 }
 
 void core_unpair_abort_all(BTErr why)
