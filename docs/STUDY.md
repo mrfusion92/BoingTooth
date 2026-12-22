@@ -212,18 +212,13 @@ if a BTstack bug blocks us, the fix is reported upstream and the submodule pin i
 
 ### Rule
 
-BoingTooth is **not** developed feature by feature. Everything is designed first; every file, when
-it is written, is already in its final form with all planned features. A file that exists is changed
-only to fix bugs found in testing, never to add a feature of a later phase.
+Design first: a feature is designed in the documents before its code is written.
 
-Consequences:
-
-- All decisions are closed before the first code file is written (done: §2).
 - Hardware unknowns (power pin, LPO clock, DMA on the UART, interrupts) are not resolved by waiting
   for a test: the code handles every case from the start. The test decides which branch runs; it
   never forces a rewrite.
 - Interfaces between modules (headers, structures, device commands) are written first and complete:
-  they are the contract that lets each file be written once.
+  they are the contract between the modules.
 - No stubs, no "TODO: later phase", no temporary files.
 
 ### Phases
@@ -234,7 +229,7 @@ Consequences:
 | F2 | Full design | `docs/DESIGN.md`: architecture, list of **every** file with its job and dependencies, device APIs, data formats, error handling | every file to write is described and no function is left without a file |
 | F3 | Interfaces | every header (`include/`), final | they compile together without errors |
 | F4 | Implementation | every `.c` file, written in dependency order, each complete | everything compiles |
-| F5 | Testing on the Pi 3A+ | fixes for the bugs found, nothing else | the tests below pass |
+| F5 | Testing on the Pi 3A+ | fixes for the bugs found | the tests below pass |
 | F6 | Release | installer, README listing tested and untested models, Emu68-tools proposal | package ready |
 
 F5 tests (checks, not development steps; ordered by dependency):

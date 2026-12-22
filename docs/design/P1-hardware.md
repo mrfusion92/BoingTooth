@@ -1,8 +1,8 @@
 # P1 — Pi hardware platform (`src/hw/`, prefix `hw_`) — detailed design (F2)
 
 Package P1 of [DESIGN.md](../DESIGN.md) §4. It owns `src/hw/` and gives P2 the interface of
-DESIGN §6.1 (`src/hw/hw.h`). Everything below is the final design: every file is written once,
-with every branch (device tree or table, DMA or interrupts or polling, shared or own power line,
+DESIGN §6.1 (`src/hw/hw.h`). The code has every branch
+(device tree or table, DMA or interrupts or polling, shared or own power line,
 LPO already running or not) present from the start. Tests on the Pi 3A+ decide which branch runs.
 
 Status words used in this file: **VERIFIED** (read in a source listed in §1.2), **DERIVED**

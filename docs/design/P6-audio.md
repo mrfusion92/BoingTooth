@@ -6,7 +6,7 @@ Inputs: [DESIGN.md](../DESIGN.md) (contract: §2 audio data path, §5, §6.3, §
 pinned commit `808474196` (never modified), the AHI driver documentation (`ahi_sub` autodocs,
 AHI developer archive).
 
-Method: every file below is written once, final, with every feature. Hardware unknowns (SCO over
+Hardware unknowns (SCO over
 the UART, mSBC over HCI on BCM4345C0, CVSD sample byte order, UART throughput) are handled by code
 paths chosen at run time; F5 tests pick the branch, they never force a rewrite.
 

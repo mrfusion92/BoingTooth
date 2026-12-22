@@ -1,21 +1,16 @@
 # BoingTooth – rules for contributors and AI coding agents
 
-## Development method: design first, every file final
+## Development method
 
-- BoingTooth is **not** developed feature by feature. The whole design is done first
-  (`docs/STUDY.md`, then `docs/DESIGN.md`), and every file is written once, already in its
-  final form with every planned feature.
-- A file that already exists is changed **only** to fix a bug found by testing. Never change it
-  to add a feature, never leave stubs, "TODO: later phase" markers or temporary files.
+- Design a feature before writing it: update the documents in `docs/`
+  that it touches (`docs/STUDY.md`, `docs/DESIGN.md`, `docs/design/`), then the code.
+- Existing files may be changed to add a feature, fix a bug or improve the code. Leave every file
+  complete: no stubs, "TODO: later phase" markers or temporary files.
 - Interfaces (headers in `include/`) are written first and complete; implementation files follow
   in dependency order.
-- **Exception, second cycle (file exchange, approved 2026-12-10):** the files listed in
-  `docs/STUDY-FILES.md` §7.2 are changed once, in final form, to add OBEX file exchange (decision
-  X0; X15 adds the preferences files of §7.2, approved the same day). No other existing file
-  changes for it, and the rule above applies again afterwards.
 - Hardware unknowns are handled in code from the start (read the device tree, try DMA and fall
   back to polling, pick the interrupt controller by SoC: legacy on Pi 3, GIC on Pi 4). Tests decide which
-  branch runs; they must not require rewriting a file.
+  branch runs.
 
 ## Emu68 rules
 

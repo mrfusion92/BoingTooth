@@ -7,8 +7,7 @@ Package P2, prefix `port_`, owns `src/port/` (including `btstack_config.h`). Dep
 requirements already written in `P3-stack-core.md`, `P4-hid-input.md`, `P5-serial.md`,
 `P6-audio.md` (they are answered here; differences are listed in §16).
 
-Everything in this file is final: every file listed in §2 is written once (F3 headers, F4 `.c`
-files), with all features. Hardware unknowns are handled by run-time branches (baud preflight,
+Hardware unknowns are handled by run-time branches (baud preflight,
 baud hunt, shared/non-shared power line, firmware present or not); F5 on the Pi 3A+ decides which
 branch runs.
 

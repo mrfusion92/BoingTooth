@@ -9,7 +9,6 @@ public API, §5 the user's decisions D16–D18).
 
 Inputs: [STUDY.md](STUDY.md) (decisions in §2, BTstack in §5), [research/](research/), `AGENTS.md`,
 BTstack in `third_party/btstack` (pinned; never modified).
-Method reminder: every file is written once, final, with all features (STUDY §7).
 
 ## 1. Binaries
 

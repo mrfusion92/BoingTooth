@@ -6,7 +6,7 @@ hardware. This plan is what you follow at the Amiga. The only test board is a **
 
 Rules (from STUDY §7 and AGENTS.md):
 
-- F5 changes nothing but bugs. A failure is recorded and reported; no feature is added.
+- A failure is recorded and reported.
 - Record **measured** values only. If something cannot be measured, write "not measured".
 - **Tests 1–3 carry the risk.** If one of them fails because of a hardware limit (the chip does not
   power up, the UART cannot be reached, no transfer path works) rather than a code bug, **stop and

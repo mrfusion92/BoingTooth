@@ -7,8 +7,6 @@ Package P3, prefix `core_`, owns `src/core/`. Depends on P2 (`src/port/port.h`, 
 Inputs read: `AGENTS.md`, `docs/STUDY.md`, `docs/DESIGN.md` (§2, §3, §5, §6.3, §6.5),
 `docs/research/host-stack.md`, BTstack sources listed in §11.
 
-Every file described here is written once, final, with all features (STUDY §7). No stubs.
-
 ---
 
 ## 1. Scope and responsibilities

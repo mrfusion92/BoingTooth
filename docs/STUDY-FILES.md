@@ -48,7 +48,7 @@ BTstack at our pin (checked in `third_party/btstack/src/classic/`):
 
 | # | Topic | Proposal |
 |---|---|---|
-| **X0** | **Method** | File exchange is a **second design cycle** (F1'–F6', §8). The rule "an existing file changes only to fix a bug" is **suspended once, for this cycle only, and only for the files listed in §7.2**: each of them is changed once, in its final form, in one commit. Every other existing file stays untouched. `AGENTS.md` gets one line recording the exception. |
+| **X0** | **Method** | File exchange is a **second design cycle** (F1'–F6', §8). The existing files it changes are listed in §7.2. |
 | X1 | Profiles | *(Narrowed by X14: OPP only in this cycle.)* **OPP server and client, FTP server and client.** OPP is the one phones and Windows use; FTP server lets Linux/macOS browse an Amiga folder; FTP client costs little once the OBEX client exists and reaches Linux and older phones. |
 | X2 | Transport | **GOEP 1.1 over RFCOMM only.** No L2CAP/ERTM, no SRM. SDP records announce OPP 1.1 (0x0101) and FTP 1.2 (0x0102) without the GOEP L2CAP PSM attribute, so every client falls back to RFCOMM. Enabling ERTM would change P2's configuration and L2CAP behaviour for every profile: not worth it for this. |
 | X3 | Where OBEX runs | **Outside `boingtooth.device`, in a new client program**, like the codecs run in `boingtooth.audio` and not in the device. The device only gives RFCOMM channels (P5, already there) plus the two new server channels and their SDP records (§5). Reasons: file I/O never blocks the BT task (A2DP and HID keep their timing); the device grows by a few hundred lines, not by an OBEX stack; a crash in a file transfer cannot take down Bluetooth. |
@@ -243,7 +243,7 @@ window ports, requester, `SIGBREAKF_CTRL_C`). Single instance (a public message 
 | `PROGRESS` | `ON` (every transfer) `OFF` (only asked or started ones) | `OFF` |
 | `LOGFILE` | path, empty = none | empty |
 
-### 6.6 Files of P8 (each written once)
+### 6.6 Files of P8
 
 | File | Job |
 |---|---|
@@ -274,7 +274,7 @@ Everything in `src/hw/`, `src/port/` (including `btstack_config.h`, §5.3), `src
 `src/input/`, `src/audio/`, `ahi/`, `btserial/`, `src/device/` except the X12 files, `tools/`, `src/common/`,
 `third_party/btstack`. `btserial.device` keeps working exactly as today (§5.1, `BTRFCF_SERVER`).
 
-### 7.2 Changed once (exception X0)
+### 7.2 Changed files
 
 | File | Owner | Change |
 |---|---|---|
@@ -287,7 +287,7 @@ Everything in `src/hw/`, `src/port/` (including `btstack_config.h`, §5.3), `src
 | `CMakeLists.txt` | P7 | target `BTObex` (C/), archive layout |
 | `install/Install-BoingTooth` | P7 | copies `C:BTObex`, asks for the inbox, optional `Run >NIL: BTObex SERVE` line in `S:User-Startup` |
 | `README.md`, `install/BoingTooth.readme` | P7 | feature list, usage |
-| `docs/STUDY.md`, `docs/DESIGN.md`, `docs/design/INTEGRATION.md`, `docs/TESTPLAN.md`, `AGENTS.md` | docs | decisions X0–X14, binary and package P8, API addendum, test 12, the X0 note |
+| `docs/STUDY.md`, `docs/DESIGN.md`, `docs/design/INTEGRATION.md`, `docs/TESTPLAN.md`, `AGENTS.md` | docs | decisions X0–X14, binary and package P8, API addendum, test 12 |
 
 
 ## 8. Phases of this cycle
