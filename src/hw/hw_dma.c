@@ -45,19 +45,32 @@
 STATIC_ASSERT((HW_DMA_SEGS & (HW_DMA_SEGS - 1)) == 0, dma_segs_power_of_two);
 STATIC_ASSERT(sizeof(struct HWDmaCB) == 32, dma_cb_is_32_bytes);
 
-/* ---- Cache maintenance ---- */
+/* ---- Cache maintenance ----
+
+   CachePreDMA() and CachePostDMA() are always called as a pair with the same
+   range and flags, although only one of them does the work that is needed:
+   mmu.library counts the transfers between the two calls and does not change
+   the MMU tables while one is open. A single CachePreDMA() blocks it for ever
+   (MuFastZero never returns), a single CachePostDMA() may end the transfer of
+   another driver. The second call is harmless here: the buffers own whole
+   cache lines, and no line is dirty after the first one. The length is set
+   again because CachePreDMA() may change it. */
 
 static void hw_dma_clean(const void *p, ULONG len)
 {
     ULONG l = len;
 
     CachePreDMA((APTR)p, &l, DMA_ReadFromRAM);
+    l = len;
+    CachePostDMA((APTR)p, &l, DMA_ReadFromRAM);
 }
 
 static void hw_dma_invalidate(const void *p, ULONG len)
 {
     ULONG l = len;
 
+    CachePreDMA((APTR)p, &l, 0);
+    l = len;
     CachePostDMA((APTR)p, &l, 0);
 }
 

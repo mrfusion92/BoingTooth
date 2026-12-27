@@ -596,6 +596,10 @@ boundaries (whole cache lines owned). Try `AllocMem(MEMF_PUBLIC | MEMF_FAST)`; r
 will read (clean), `CachePostDMA(addr, &len, 0)` before CPU reads of DMA-written memory
 (invalidate). Under Emu68 these are `68040.library` routines that become ARM `dc civac`/`dc ivac`
 by line plus `dsb` (T6, E7). Buffers own whole lines, so invalidating never loses CPU data.
+The two calls are always made as a pair, one directly after the other with the same range and
+flags (`hw_dma_clean()`, `hw_dma_invalidate()`): `mmu.library` counts the transfers between them
+and does not change the MMU tables while one is open. Below, `CachePreDMA` stands for
+`hw_dma_clean()` and `CachePostDMA` for `hw_dma_invalidate()`.
 
 #### 11.4.1 TX
 
