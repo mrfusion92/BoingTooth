@@ -160,7 +160,7 @@ struct Window { ULONG cpu_hi, cpu_lo, m68k, size; };
 struct Probe
 {
     struct Window win[MAX_WINDOWS]; UBYTE n_win;
-    ULONG soc_cpu_hi, soc_cpu_lo;   /* CPU address of soc bus address 0 */
+    struct { ULONG child, hi, lo, size; } soc[MAX_WINDOWS]; UBYTE n_soc;    /* ranges of the soc node */
     ULONG uart, pinctrl, gio, stimer;   /* m68k addresses, 0 if not found */
     ULONG uart_bus, pinctrl_bus, gio_bus;
     ULONG uart_clock;
@@ -280,12 +280,27 @@ static ULONG cpu_to_m68k(ULONG hi, ULONG lo, ULONG len)
     return 0;
 }
 
+/* A soc range whose parent is below 4 GiB was rewritten by Emu68 (26.0 and
+   later) to 68k addresses; the others hold ARM addresses, for the windows */
 static ULONG bus_to_m68k(ULONG bus, ULONG len)
 {
-    ULONG lo = pr.soc_cpu_lo + bus;
-    ULONG hi = pr.soc_cpu_hi + (lo < bus ? 1 : 0);
+    UBYTE i;
 
-    return cpu_to_m68k(hi, lo, len);
+    for (i = 0; i < pr.n_soc; i++)
+    {
+        ULONG off = bus - pr.soc[i].child;
+        ULONG lo = pr.soc[i].lo + off;
+        ULONG a;
+
+        if (bus < pr.soc[i].child || off >= pr.soc[i].size || len > pr.soc[i].size - off)
+            continue;
+        if (pr.soc[i].hi == 0)
+            return lo;
+        a = cpu_to_m68k(pr.soc[i].hi + (lo < off ? 1 : 0), lo, len);
+        if (a != 0)
+            return a;
+    }
+    return 0;
 }
 
 static void dt_read_windows(void)
@@ -363,10 +378,7 @@ static BOOL dt_probe(void)
     PR("Device tree\n");
     dt_read_windows();
     if (pr.n_win == 0)
-    {
-        PR("  no /emu68/bcm2712-mmio: this Emu68 is not a BCM2712 build\n");
-        return FALSE;
-    }
+        PR("  no /emu68/bcm2712-mmio\n");
 
     aliases = DT_OpenKey((CONST_STRPTR)"/aliases");
     alias = dt_str(aliases, "bluetooth");
@@ -390,17 +402,23 @@ static BOOL dt_probe(void)
     }
     PR("  bluetooth  %s\n", (LONG)path);
 
-    /* soc ranges <child(1) parent(2) size(1)>: CPU address of bus 0 */
+    /* soc ranges <child(1) parent(2) size(1)> */
     cells = (const ULONG *)dt_prop(soc, "ranges", &len);
     if (cells == NULL || len < 16)
     {
         PR("  soc node has no usable ranges\n");
         return FALSE;
     }
-    pr.soc_cpu_hi = cells[1];
-    pr.soc_cpu_lo = cells[2] - cells[0];
-    PR("  soc %s: bus 0 = CPU 0x%02lx_%08lx\n", (LONG)DT_GetKeyName(soc), (LONG)pr.soc_cpu_hi,
-       (LONG)pr.soc_cpu_lo);
+    for (pr.n_soc = 0; len >= 16 && pr.n_soc < MAX_WINDOWS; len -= 16, cells += 4)
+    {
+        pr.soc[pr.n_soc].child = cells[0];
+        pr.soc[pr.n_soc].hi = cells[1];
+        pr.soc[pr.n_soc].lo = cells[2];
+        pr.soc[pr.n_soc].size = cells[3];
+        pr.n_soc++;
+        PR("  soc range: bus 0x%08lx -> 0x%02lx_%08lx, 0x%08lx bytes (%s)\n", (LONG)cells[0], (LONG)cells[1],
+           (LONG)cells[2], (LONG)cells[3], (LONG)(cells[1] == 0 ? "68k address" : "CPU address"));
+    }
 
     /* UART */
     if (!dt_list_contains(uart, "compatible", "brcm,bcm7271-uart"))
