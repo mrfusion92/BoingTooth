@@ -906,7 +906,7 @@ BoingTooth runs on the 3A+, and on the Pi 4B and CM4 the chip starts (results in
 From issue #6 (Philippe Carpentier). It needs an Emu68 with BCM2712 support: mainline has it since
 26.0. The measurements in this section are those reported in issue #6 on a CM5 Lite with an earlier
 test build of Emu68; the project's own test board is a 3A+. The address lookup for Emu68 26.0 comes
-from its source (`src/bcm2712/start_bcm2712.c`) and has not been run on a board yet.
+from its source (`src/bcm2712/start_bcm2712.c`); a test build with it was reported to work.
 
 ### 23.1 Discovery
 

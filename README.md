@@ -36,7 +36,7 @@ With it you can use:
 
 ## Status
 
-The current release is **2.3** ([Releases](https://github.com/mrfusion92/BoingTooth/releases)).
+The current release is **2.4** ([Releases](https://github.com/mrfusion92/BoingTooth/releases)).
 
 The table lists only results that were actually measured.
 
@@ -44,7 +44,7 @@ The table lists only results that were actually measured.
 |---|---|
 | 3A+ | Works (PiStorm in an Amiga 500 and an Amiga 2000). Tested: Bluetooth mouse, audio through AHI, file exchange, reconnecting a paired device, `STOP` and `START` again in the same boot (2.2), mouse and music together with Wi-Fi active (2.3). Not tested yet: keyboards, gamepads, the serial port. |
 | 4B, CM4 | Bluetooth starts and the chip works (AmigaOS 3.9, Emu68 1.1.0-beta.2; measured on a build of the fix that is in 2.1). Pairing a device is not tested yet. Needs 2.1 or newer: 2.0 stops with `no PL011 ... (part 0x000)`. `START` after `STOP` in the same boot failed up to 2.1.1 ([#3](https://github.com/mrfusion92/BoingTooth/issues/3)); 2.2 contains a fix that is not tested yet on these models. |
-| CM5 Lite | Experimental, not in a release yet. Needs Emu68 26.0 or newer (not tested yet with it), or an earlier BCM2712 test build. Reported by the author of the port ([#6](https://github.com/mrfusion92/BoingTooth/issues/6)), on a branch based on 2.2 and an earlier Emu68 test build: firmware load, 3 Mbaud, pairing, audio through AHI to two speakers. |
+| CM5 Lite | Works since 2.4, still experimental. Needs an Emu68 with BCM2712 support: 26.0 or newer, or an earlier test build. The start with the address map of Emu68 26.0 was confirmed on a test build of 2.4. Reported by the author of the port ([#6](https://github.com/mrfusion92/BoingTooth/issues/6)), on a branch based on 2.2 and an earlier Emu68 test build: firmware load, 3 Mbaud, pairing, audio through AHI to two speakers. |
 | 5, CM5, 500 | Not tested. Same experimental support as the CM5 Lite. |
 | 3B, 3B+, Zero 2 W | Not tested. |
 
