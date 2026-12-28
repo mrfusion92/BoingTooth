@@ -12,11 +12,12 @@
  * peripherals, so addresses obtained through hw_dt_bus_to_cpu() are the ones
  * the 68k side can use.
  *
- * The BCM2712 is different: its soc node keeps the 40-bit ARM addresses, and
- * Emu68 publishes where it maps them in /emu68/bcm2712-mmio (one property per
- * window: CPU address high, low, 68k address, size). dt_probe_bcm2712() finds
- * the Bluetooth hardware from /aliases/bluetooth and goes through those
- * windows; nothing there is at a fixed path.
+ * The BCM2712 is different: its peripherals are above 4 GiB. Emu68 26.0
+ * rewrites the soc "ranges" to 68k addresses there too; earlier BCM2712 builds
+ * left the 40-bit ARM addresses in them and only published where they map them,
+ * in /emu68/bcm2712-mmio (one property per window: CPU address high, low, 68k
+ * address, size). dt_probe_bcm2712() handles both, and finds the Bluetooth
+ * hardware from /aliases/bluetooth; nothing there is at a fixed path.
  */
 
 #define __NOLIBBASE__
@@ -179,25 +180,39 @@ static APTR dt_find_by_phandle(APTR parent, ULONG ph)
 
 #define DT_BCM2712_MMIO     "/emu68/bcm2712-mmio"
 #define DT_MAX_WINDOWS      8
+#define DT_MAX_SOC_RANGES   8
 
 struct DTWindow
 {
     ULONG cpu_hi, cpu_lo, m68k, size;
 };
 
+struct DTSocRange
+{
+    ULONG child, parent_hi, parent_lo, size;
+};
+
 static void dt_read_bt(struct HWPlatform *p, APTR bt);
 
 static struct DTWindow dt_win[DT_MAX_WINDOWS];
-static UBYTE dt_n_win;
-static ULONG dt_soc_hi, dt_soc_lo;       /* CPU address of bus address 0 under the soc node */
+static struct DTSocRange dt_soc[DT_MAX_SOC_RANGES];     /* ranges of the soc node */
+static UBYTE dt_n_win, dt_n_soc;
 
 BOOL hw_dt_is_bcm2712(void)
 {
     APTR key;
+    BOOL found;
 
     DeviceTreeBase = hw.dt_base;
     if (DeviceTreeBase == NULL)
         return FALSE;
+
+    key = DT_OpenKey((CONST_STRPTR)"/");
+    found = dt_has_string(key, "compatible", "brcm,bcm2712");
+    if (key != NULL)
+        DT_CloseKey(key);
+    if (found)
+        return TRUE;
 
     key = DT_OpenKey((CONST_STRPTR)DT_BCM2712_MMIO);
     if (key == NULL)
@@ -251,19 +266,55 @@ static void dt_read_windows(void)
     DT_CloseKey(key);
 }
 
-/* 68k address of len bytes at a soc bus address, 0 if no window holds them */
+/* soc ranges: <child(1) parent(2) size(1)> */
+static void dt_read_soc_ranges(APTR soc)
+{
+    ULONG len = 0;
+    const ULONG *v = (const ULONG *)dt_prop(soc, "ranges", &len);
+
+    dt_n_soc = 0;
+    if (v == NULL)
+        return;
+
+    for (; len >= 16 && dt_n_soc < DT_MAX_SOC_RANGES; len -= 16, v += 4)
+    {
+        struct DTSocRange *r = &dt_soc[dt_n_soc++];
+
+        r->child = v[0];
+        r->parent_hi = v[1];
+        r->parent_lo = v[2];
+        r->size = v[3];
+    }
+}
+
+/* 68k address of len bytes at a soc bus address, 0 if they are not mapped.
+   Every peripheral of this SoC is above 4 GiB for the ARM, so a range whose
+   parent is below has been rewritten by Emu68 to 68k addresses. */
 static ULONG dt_bus_to_m68k(ULONG bus, ULONG len)
 {
-    ULONG lo = dt_soc_lo + bus;
-    ULONG hi = dt_soc_hi + (lo < bus ? 1UL : 0UL);
-    UBYTE i;
+    UBYTE i, k;
 
-    for (i = 0; i < dt_n_win; i++)
+    for (i = 0; i < dt_n_soc; i++)
     {
-        const struct DTWindow *w = &dt_win[i];
+        const struct DTSocRange *r = &dt_soc[i];
+        ULONG off = bus - r->child;
+        ULONG lo = r->parent_lo + off;
+        ULONG hi = r->parent_hi + (lo < off ? 1UL : 0UL);
 
-        if (hi == w->cpu_hi && lo >= w->cpu_lo && lo - w->cpu_lo + len <= w->size)
-            return w->m68k + (lo - w->cpu_lo);
+        if (bus < r->child || off >= r->size || len > r->size - off)
+            continue;
+
+        if (r->parent_hi == 0)
+            return lo;
+
+        for (k = 0; k < dt_n_win; k++)
+        {
+            const struct DTWindow *w = &dt_win[k];
+
+            if (hi == w->cpu_hi && lo >= w->cpu_lo && lo - w->cpu_lo < w->size &&
+                len <= w->size - (lo - w->cpu_lo))
+                return w->m68k + (lo - w->cpu_lo);
+        }
     }
     return 0;
 }
@@ -292,22 +343,18 @@ static ULONG dt_node_m68k(APTR key, ULONG len, ULONG *bus)
     return dt_bus_to_m68k(v, len);
 }
 
-/* Why an address is missing: the windows Emu68 published and where the soc node
-   puts bus address 0. Called by hw_init() when the UART or gio is not mapped. */
+/* Why an address is missing: what the soc node and Emu68 say about the
+   mapping. Called by hw_init() when the UART or gio is not mapped. */
 void hw_dt_log_bcm2712(void)
 {
     UBYTE i;
 
-    if (!hw_dt_is_bcm2712())
-    {
-        HW_LOG(BTLOG_ERROR, "no " DT_BCM2712_MMIO " in the device tree: this Emu68 does not map the BCM2712 hardware");
-        return;
-    }
-
-    HW_LOG(BTLOG_ERROR, "Emu68 maps no window over the Bluetooth hardware (" DT_BCM2712_MMIO ", %u windows)",
-           (unsigned)dt_n_win);
-    HW_LOG(BTLOG_ERROR, "soc bus address 0 is at CPU address 0x%08lx:%08lx", (unsigned long)dt_soc_hi,
-           (unsigned long)dt_soc_lo);
+    HW_LOG(BTLOG_ERROR, "Emu68 maps no address for the Bluetooth hardware: %u soc ranges, %u windows in "
+           DT_BCM2712_MMIO, (unsigned)dt_n_soc, (unsigned)dt_n_win);
+    for (i = 0; i < dt_n_soc; i++)
+        HW_LOG(BTLOG_ERROR, "soc range %u: bus 0x%08lx, parent 0x%08lx:%08lx, size 0x%08lx", (unsigned)i,
+               (unsigned long)dt_soc[i].child, (unsigned long)dt_soc[i].parent_hi,
+               (unsigned long)dt_soc[i].parent_lo, (unsigned long)dt_soc[i].size);
     for (i = 0; i < dt_n_win; i++)
         HW_LOG(BTLOG_ERROR, "window %u: CPU 0x%08lx:%08lx, 68k 0x%08lx, size 0x%08lx", (unsigned)i,
                (unsigned long)dt_win[i].cpu_hi, (unsigned long)dt_win[i].cpu_lo,
@@ -322,9 +369,8 @@ static BTErr dt_probe_bcm2712(struct HWPlatform *p)
     const ULONG *cells;
     ULONG len = 0, v;
 
+    dt_n_soc = 0;
     dt_read_windows();
-    if (dt_n_win == 0)
-        return BTERR_NOTFOUND;
 
     aliases = DT_OpenKey((CONST_STRPTR)"/aliases");
     alias = dt_str(aliases, "bluetooth");
@@ -347,14 +393,7 @@ static BTErr dt_probe_bcm2712(struct HWPlatform *p)
         return BTERR_NOTFOUND;
     }
 
-    /* soc ranges <child(1) parent(2) size(1)>: where bus address 0 is */
-    cells = (const ULONG *)dt_prop(soc, "ranges", &len);
-    if (cells != NULL && len >= 16)
-    {
-        dt_soc_hi = cells[1];
-        dt_soc_lo = cells[2] - cells[0];
-    }
-
+    dt_read_soc_ranges(soc);
     p->soc = HW_SOC_BCM2712;
 
     /* The UART: a 16550 with a fixed clock */

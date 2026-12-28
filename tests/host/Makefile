@@ -13,7 +13,7 @@ CFLAGS := -std=gnu99 -O1 -g -Wall -Wextra -Wno-unused-parameter -Wno-sign-compar
           -I$(ROOT)/src/device -I$(ROOT)/src/port -I$(ROOT)/obex -I$(ROOT)/tools \
           -I$(BT)/src -I$(BT)/src/classic -I$(BT)/src/ble -I$(BT)/platform/embedded
 
-TESTS := cfg store signal sniff hid hidconn hidhost kbd h4 volume pacing names wbmenu dsp libc ring
+TESTS := cfg store signal sniff hid hidconn hidhost kbd h4 volume pacing names wbmenu dsp libc ring dt2712
 BINS  := $(addprefix $(B)/test_,$(TESTS))
 
 .PHONY: all clean FORCE
@@ -90,6 +90,13 @@ $(B)/core_sniff_host.c: $(ROOT)/src/core/core_conn.c FORCE | $(B)
 
 $(B)/test_sniff: test_sniff.c $(B)/core_sniff_host.c amiga_host.c $(BT)/src/btstack_util.c | $(B)
 	$(CC) $(CFLAGS) -I$(B) -o $@ $(filter-out FORCE %_sniff_host.c,$^)
+
+# the property helpers and the BCM2712 probe, out of hw_dt.c
+$(B)/hw_dt2712_host.c: $(ROOT)/src/hw/hw_dt.c FORCE | $(B)
+	sed -n '/^\/\* ---- Property helpers/,/^\/\* ---- Address translation ---- \*\//p' $< > $@
+
+$(B)/test_dt2712: test_dt2712.c $(B)/hw_dt2712_host.c amiga_host.c | $(B)
+	$(CC) $(CFLAGS) -I$(B) -I$(ROOT)/src/hw -o $@ $(filter-out FORCE %_dt2712_host.c %/hw_dt2712_host.c,$^)
 
 $(B)/test_names: test_names.c amiga_host.c | $(B)
 	$(CC) $(CFLAGS) -o $@ $(filter-out FORCE,$^)

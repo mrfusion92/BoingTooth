@@ -112,7 +112,7 @@ struct HWPlatform
     struct HWPinCfg pins[HW_PINCFG_COUNT]; /* 30 CTS, 31 RTS, 32 TXD, 33 RXD, 43 LPO */
     UBYTE  bd_dt[6]; UBYTE bd_dt_valid;    /* local-bd-address, converted to MSB-first */
 
-    /* BCM2712 only (hw_dt.c probe through /emu68/bcm2712-mmio, hw_bcm2712.c) */
+    /* BCM2712 only (hw_dt.c dt_probe_bcm2712(), hw_bcm2712.c) */
     ULONG  uart_clock_dt;   /* clock-frequency of the UART node: the 16550's fixed clock */
     ULONG  gio_cpu;         /* brcmstb gio block that holds BT_ON */
     ULONG  pinctrl_cpu;     /* pin controller of GPIO 0..53 */
@@ -300,7 +300,7 @@ CONST_STRPTR hw_model_name(UBYTE model);
 
 /* ---- hw_dt.c ---- */
 BTErr hw_dt_probe(struct HWPlatform *p);        /* any SoC: picks the BCM2712 probe itself */
-BOOL  hw_dt_is_bcm2712(void);                   /* /emu68/bcm2712-mmio exists */
+BOOL  hw_dt_is_bcm2712(void);                   /* root compatible, or /emu68/bcm2712-mmio */
 void  hw_dt_log_bcm2712(void);                  /* logs why the BCM2712 addresses are missing */
 BOOL  hw_dt_get_revision(ULONG *rev);           /* /system/linux,revision */
 ULONG hw_dt_bus_to_cpu(const struct HWPlatform *p, ULONG bus);

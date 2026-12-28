@@ -819,7 +819,7 @@ Power: §8.5. LPO: `UNCHECKED --ensure--> NOT_NEEDED | RUNNING | PROGRAMMED | FA
 | `mailbox.resource` missing (not on the BCM2712, which does not need it) | `OpenResource` | `hw_init` fails | `BTERR_NOMEM` |
 | `devicetree.resource` missing | `OpenResource` | table + constants | `HWF_DT` clear |
 | Unknown board and no DT data | merge | `hw_init` fails | `BTERR_HWFAIL` |
-| BCM2712: the UART or the power line lies in no window of Emu68 | merge | `hw_init` fails, windows logged (§23.1) | `BTERR_HWFAIL` |
+| BCM2712: Emu68 maps no address for the UART or the power line | merge | `hw_init` fails, ranges and windows logged (§23.1) | `BTERR_HWFAIL` |
 | Not a PL011 at the address | PeriphID | `hw_init` fails | `BTERR_HWFAIL` |
 | Second instance | semaphore | `hw_init` fails | `BTERR_BUSY` |
 | Mailbox tag failure (power) | status words | `hw_power` fails | `BTERR_HWFAIL` |
@@ -903,23 +903,29 @@ BoingTooth runs on the 3A+, and on the Pi 4B and CM4 the chip starts (results in
 
 ## 23. BCM2712 (Pi 5, CM5, CM5 Lite, Pi 500) — experimental
 
-From issue #6 (Philippe Carpentier). It needs an Emu68 with BCM2712 support that publishes
-`/emu68/bcm2712-mmio`; that support is experimental and not in mainline Emu68. The measurements in
-this section are those reported in issue #6 on a CM5 Lite; the project's own test board is a 3A+.
+From issue #6 (Philippe Carpentier). It needs an Emu68 with BCM2712 support: mainline has it since
+26.0. The measurements in this section are those reported in issue #6 on a CM5 Lite with an earlier
+test build of Emu68; the project's own test board is a 3A+. The address lookup for Emu68 26.0 comes
+from its source (`src/bcm2712/start_bcm2712.c`) and has not been run on a board yet.
 
 ### 23.1 Discovery
 
-- The `soc` node keeps 40-bit ARM addresses, so `/soc` `ranges` cannot be used as on the older SoCs.
-  Emu68 publishes its mapping in `/emu68/bcm2712-mmio`, one 16-byte property per window: CPU address
-  high, CPU address low, 68k address, size. `dt_bus_to_m68k()` adds the `soc` `ranges` base to a bus
-  address and looks for a window that holds the whole block; none → 0.
+- The peripherals are above 4 GiB for the ARM. Where the 68k sees them depends on the Emu68:
+  - **26.0 and later** (Emu68 commit `9147b82`): the `soc` `ranges` are rewritten to 68k addresses,
+    parent high cell 0, several entries: bus 0x7C000000 → 0xF4000000 (32 MiB, holds the UART, gio,
+    pin controller and timer), the GIC, bus 0 → 0xF6000000 (32 MiB). The result is used as it is.
+  - **earlier BCM2712 builds**: `ranges` keeps the 40-bit ARM addresses (parent high cell 0x10), and
+    `/emu68/bcm2712-mmio` has one 16-byte property per window: CPU address high, low, 68k address,
+    size. The ARM address is looked up in the windows.
+
+  `dt_bus_to_m68k()` decides per entry by the parent high cell; 26.0 still publishes the windows, so
+  their presence says nothing. Host test: `tests/host/test_dt2712.c`.
 - The UART is the parent of `/aliases` `bluetooth` (`brcm,bcm7271-uart`, bus 0x7D50C000); BT_ON is
   `shutdown-gpios` on the `brcmstb-gpio` block (pin 29); the pin controller and the system timer
   are found by `compatible` among the children of `soc`.
 - `mailbox.resource` is not used. The board revision comes from `/system` `linux,revision`.
-- UART or power line without an address → `BTERR_HWFAIL`. `hw_dt_log_bcm2712()` then logs either
-  that `/emu68/bcm2712-mmio` is missing, or the windows and the `soc` base, which is what is needed
-  to see why the address was not covered.
+- UART or power line without an address → `BTERR_HWFAIL`; `hw_dt_log_bcm2712()` then logs the `soc`
+  `ranges` and the windows.
 
 ### 23.2 UART
 
