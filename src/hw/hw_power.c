@@ -3,9 +3,15 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 /*
- * Chip power (BT_REG_ON): the GPIO expander behind the firmware mailbox or a
- * SoC GPIO, the shared-line rule, and the CTS probe that confirms the flow
- * control lines (design P1-hardware.md section 8).
+ * Chip power (BT_REG_ON): the GPIO expander behind the firmware mailbox, a
+ * SoC GPIO or the BCM2712 gio block, the shared-line rule, and the CTS probe
+ * that confirms the flow control lines (design P1-hardware.md section 8).
+ *
+ * The chip must see RTS deasserted while BT_REG_ON rises: with RTS asserted a
+ * Broadcom chip starts in its autobaud boot mode and then answers HCI_Reset
+ * and the download commands only (measured on a CM5 Lite; Linux hci_bcm.c
+ * bcm_open() deasserts RTS around the power-on for the same reason). While
+ * the UART is open, RTS is held for the power-on.
  *
  * A line that Bluetooth shares with Wi-Fi (Raspberry Pi 3A+) is raised and
  * never lowered: lowering it would also cut the Wi-Fi chip.
@@ -36,6 +42,8 @@ static BOOL hw_power_line_get(const struct HWPowerLine *l, BOOL *on)
     }
     else if (l->kind == HW_PWR_SOCGPIO)
         level = hw_gpio_read(l->pin);
+    else if (l->kind == HW_PWR_GIO)
+        level = hw_gio_read(l->pin);
     else
         return FALSE;
 
@@ -55,6 +63,12 @@ static BTErr hw_power_line_set(const struct HWPowerLine *l, BOOL on)
         /* Level before function: no glitch when the pin becomes an output */
         hw_gpio_write(l->pin, level);
         hw_gpio_set_function(l->pin, GPIO_FSEL_OUTPUT);
+        return BT_OK;
+    }
+
+    if (l->kind == HW_PWR_GIO)
+    {
+        hw_gio_write(l->pin, level);            /* level before direction */
         return BT_OK;
     }
 
@@ -98,7 +112,7 @@ static ULONG hw_power_max_baud(void)
 
     if (limit > HW_BAUD_LIMIT)
         limit = HW_BAUD_LIMIT;
-    if (limit > HW_UART_CLOCK_MAX / 16)
+    if (hw.u->clock_target != 0 && limit > HW_UART_CLOCK_MAX / 16)
         limit = HW_UART_CLOCK_MAX / 16;
 
     if (!hw.flow_active)
@@ -122,9 +136,9 @@ static void hw_power_flow_rearm(void)
 
     hw.flow_active = 1;
     hw.flags |= HWF_FLOW_ACTIVE;
-    hw_gpio_setup_uart(1);
-    hw.cr_base = (UWORD)((hw.cr_base & ~UART_CR_RTS) | UART_CR_RTSEN | UART_CR_CTSEN);
-    HW_WR(UART_CR, hw.cr_base);
+    hw_uart_setup_pins(TRUE);
+    hw.umode = (UWORD)((hw.umode & ~HW_UM_RTS) | HW_UM_FLOW);
+    hw.u->mode(hw.umode);
     hw.max_baud = hw_power_max_baud();
 }
 
@@ -140,6 +154,10 @@ BTErr hw_power(BOOL on)
         return BTERR_NOTREADY;
 
     ObtainSemaphore(&hw.guard);
+
+    /* RTS deasserted while the line rises (see above); a closed UART has it so */
+    if (on && (hw.flags & HWF_UART_OPEN) && !(hw.flags & HWF_QUIESCED))
+        hw.u->mode((UWORD)(hw.umode | HW_UM_HOLD));
 
     if (on)
     {
@@ -228,6 +246,9 @@ BTErr hw_power(BOOL on)
         }
     }
 
+    if (on && (hw.flags & HWF_UART_OPEN) && !(hw.flags & HWF_QUIESCED))
+        hw.u->mode(hw.umode);
+
     ReleaseSemaphore(&hw.guard);
 
     /* With the chip up and the UART open the flow control lines can be checked now */
@@ -258,7 +279,7 @@ void hw_power_cts_probe(void)
     /* The chip asserts its RTS (our CTS) once it runs */
     for (i = 0; i < HW_CTS_PROBE_MS; i++)
     {
-        if (HW_RD(UART_FR) & UART_FR_CTS)
+        if (hw.u->cts())
         {
             hw.flags |= HWF_FLOW_CONFIRMED;
             HW_LOG(BTLOG_INFO, "CTS asserted after %u ms: hardware flow control on", (unsigned)i);
@@ -268,7 +289,7 @@ void hw_power_cts_probe(void)
         hw_delay_us(1000);
     }
 
-    if (HW_RD(UART_FR) & UART_FR_CTS)
+    if (hw.u->cts())
     {
         hw.flags |= HWF_FLOW_CONFIRMED;
         return;
@@ -279,8 +300,8 @@ void hw_power_cts_probe(void)
     hw.flow_active = 0;
     hw.flow_failed = 1;
     hw.flags &= ~HWF_FLOW_ACTIVE;
-    hw.cr_base = (UWORD)((hw.cr_base & ~(UART_CR_RTSEN | UART_CR_CTSEN)) | UART_CR_RTS);
-    HW_WR(UART_CR, hw.cr_base);
+    hw.umode = (UWORD)((hw.umode & ~HW_UM_FLOW) | HW_UM_RTS);
+    hw.u->mode(hw.umode);
     hw.max_baud = hw_power_max_baud();
 
     HW_LOG(BTLOG_WARN, "CTS never asserted in %u ms: flow control off, max baud %lu", (unsigned)HW_CTS_PROBE_MS,

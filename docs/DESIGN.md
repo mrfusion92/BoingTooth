@@ -129,7 +129,7 @@ The headers named here are the reference for the prototypes; this section fixes 
 
 ### 6.1 P1 → P2 (`src/hw/hw.h`)
 
-- `BTErr hw_init(void)` — locate peripherals (device tree, per-model fallback), select transport: DMA, then interrupts by SoC (legacy controller on BCM2837, GIC-400 via `gic400.library` on BCM2711, STUDY D16), polling as fallback.
+- `BTErr hw_init(void)` — locate peripherals (device tree, per-model fallback), select transport: DMA, then interrupts by SoC (legacy controller on BCM2837, GIC-400 via `gic400.library` on BCM2711 and BCM2712, STUDY D16; the BCM2712 has no DMA, P1 §23), polling as fallback.
 - `BTErr hw_power(BOOL on)`, `BOOL hw_power_shared(void)` — chip power line, shared-line rules (STUDY §4.2).
 - `BTErr hw_uart_open(ULONG baud)`, `BTErr hw_uart_set_baud(ULONG baud)`, `void hw_uart_close(void)`.
 - Block transfers, BTstack-style: `hw_uart_send_block(const UBYTE *buf, UWORD len)` and

@@ -140,13 +140,16 @@ All files are in `src/hw/`; no C library.
 | `hw_regs.h` | Register offsets and bit fields: PL011, GPIO, CPRMAN, DMA, ARMCTRL, system timer; mailbox tag ids; DMA DREQ numbers | — |
 | `hw_main.c` | `hw_init`, `hw_shutdown`, `hw_set_policy`, `hw_get_info`, `hw_get_bdaddr_seed`, `hw_quiesce`, reset handler | all |
 | `hw_models.c` | Per-model fallback table, revision decoding | — |
+| `hw_pl011.c` | PL011 behind `struct HWUartOps` (BCM2837, BCM2711) | `hw_clock.c` |
+| `hw_ns16550.c` | 16550 behind `struct HWUartOps` (BCM2712) | — |
+| `hw_bcm2712.c` | BCM2712 pin controller and gio block (§23) | — |
 | `hw_dt.c` | Device-tree probe into `struct HWPlatform` | `devicetree.resource` |
 | `hw_mbox.c` | Mailbox property tags over `MB_RawCommand` | `mailbox.resource` |
 | `hw_time.c` | System-timer clock, busy delays, `timer.device` delays and the poll timer | `timer.device` |
 | `hw_gpio.c` | Function select, pulls (BCM2835/2837 and BCM2711), SoC GPIO level, UART pin setup | `hw_time.c` |
 | `hw_clock.c` | LPO on GPCLK2, UART clock, baud divisors | `hw_mbox.c`, `hw_gpio.c` |
 | `hw_power.c` | `hw_power`, `hw_power_shared`, power-line drivers, CTS probe | `hw_mbox.c`, `hw_gpio.c`, `hw_clock.c` |
-| `hw_uart.c` | PL011 core, public UART API, back-end selection, self-test, `hw_signals`/`hw_service` | `hw_pio.c`, `hw_irq.c`, `hw_dma.c` |
+| `hw_uart.c` | Transport over `hw.u` (§23.2), public UART API, back-end selection, self-test, `hw_signals`/`hw_service` | `hw_pio.c`, `hw_irq.c`, `hw_dma.c` |
 | `hw_pio.c` | Programmed I/O: FIFO drain/fill and the soft RX ring (polling and interrupt modes) | — |
 | `hw_irq.c` | Interrupt back end: GIC via `gic400.library`, legacy ARMCTRL, the handler and its asm stub | `gic400.library` |
 | `hw_dma.c` | DMA back end: channel claim, reachable buffers, control blocks, TX and RX chain | exec cache calls |
@@ -197,9 +200,9 @@ handler and the reset handler reach it through `is_Data`.
 
 ### 5.1 Board identification
 
-1. `MB_RawCommand` tag 0x00010002 (L2) → `revision`.
+1. `/system` `linux,revision`, else `MB_RawCommand` tag 0x00010002 (L2) → `revision`.
 2. New-style code (bit 23 set): `type = (rev >> 4) & 0xFF`, `processor = (rev >> 12) & 0xF`
-   (0 = BCM2835, 1 = BCM2836, 2 = BCM2837, 3 = BCM2711) (UNVERIFIED: Raspberry Pi revision-code
+   (0 = BCM2835, 1 = BCM2836, 2 = BCM2837, 3 = BCM2711, 4 = BCM2712) (UNVERIFIED: Raspberry Pi revision-code
    documentation, not fetched). Old-style codes (bit 23 clear) are Pi 1/2: no Bluetooth →
    `model = UNKNOWN`.
 3. `hw_model_lookup(rev)` → table entry or NULL. The SoC comes from the DT root `compatible`
@@ -389,6 +392,11 @@ ALT3 input.
 
 ### 8.2 `hw_power(TRUE)`
 
+While the UART is open, RTS is held deasserted (`HW_UM_HOLD`) until the line is up: a Broadcom chip
+that sees RTS asserted at power-on starts in its autobaud boot mode and answers only HCI_Reset and
+the download commands (reported on a CM5 Lite, issue #6; Linux `bcm_open()` does the same). This
+applies to every model and has not been tested on the Pi 3 and Pi 4 yet.
+
 1. `hw_lpo_ensure()` (§9) — before the line goes high, as `hci_bcm` enables the LPO before
    shutdown (hardware.md §2).
 2. For the primary line, then `power_alt` if present: read the current level (expander tag
@@ -414,7 +422,7 @@ Runs once per power-on when the UART is open with `flow_wired` and the line is o
 every 1 ms for up to 50 ms. The chip asserts its RTS once it runs (UNVERIFIED; T4).
 
 - Seen → `HWF_FLOW_CONFIRMED`.
-- Never seen → CTSEN and RTSEN cleared in `cr_base`, our RTS held asserted for a chip that does look
+- Never seen → automatic flow control off in `umode`, our RTS held asserted for a chip that does look
   at it, `HWF_FLOW_ACTIVE` cleared, warning logged, `max_baud` recomputed (§10.5). The failure is
   remembered (`flow_failed`) across every re-open of the UART (baud hunt, resync) until the next
   `hw_power(TRUE)`, which turns the lines on again and arms a new probe, even with the UART already
@@ -808,9 +816,10 @@ Power: §8.5. LPO: `UNCHECKED --ensure--> NOT_NEEDED | RUNNING | PROGRAMMED | FA
 
 | Condition | Detection | Action | Reported |
 |---|---|---|---|
-| `mailbox.resource` missing | `OpenResource` | `hw_init` fails | `BTERR_NOMEM` |
+| `mailbox.resource` missing (not on the BCM2712, which does not need it) | `OpenResource` | `hw_init` fails | `BTERR_NOMEM` |
 | `devicetree.resource` missing | `OpenResource` | table + constants | `HWF_DT` clear |
 | Unknown board and no DT data | merge | `hw_init` fails | `BTERR_HWFAIL` |
+| BCM2712: the UART or the power line lies in no window of Emu68 | merge | `hw_init` fails, windows logged (§23.1) | `BTERR_HWFAIL` |
 | Not a PL011 at the address | PeriphID | `hw_init` fails | `BTERR_HWFAIL` |
 | Second instance | semaphore | `hw_init` fails | `BTERR_BUSY` |
 | Mailbox tag failure (power) | status words | `hw_power` fails | `BTERR_HWFAIL` |
@@ -889,3 +898,43 @@ BoingTooth runs on the 3A+, and on the Pi 4B and CM4 the chip starts (results in
 8. Pi 4: DMA addressing through `dma-ranges` and the legacy channels; GIC IRQ 153 (testers).
 9. PiStorm32 configurations where Amiga-bus memory overlaps Pi DRAM addresses: the `/memory`
    check assumes Emu68 lists only Pi DRAM there.
+
+---
+
+## 23. BCM2712 (Pi 5, CM5, CM5 Lite, Pi 500) — experimental
+
+From issue #6 (Philippe Carpentier). It needs an Emu68 with BCM2712 support that publishes
+`/emu68/bcm2712-mmio`; that support is experimental and not in mainline Emu68. The measurements in
+this section are those reported in issue #6 on a CM5 Lite; the project's own test board is a 3A+.
+
+### 23.1 Discovery
+
+- The `soc` node keeps 40-bit ARM addresses, so `/soc` `ranges` cannot be used as on the older SoCs.
+  Emu68 publishes its mapping in `/emu68/bcm2712-mmio`, one 16-byte property per window: CPU address
+  high, CPU address low, 68k address, size. `dt_bus_to_m68k()` adds the `soc` `ranges` base to a bus
+  address and looks for a window that holds the whole block; none → 0.
+- The UART is the parent of `/aliases` `bluetooth` (`brcm,bcm7271-uart`, bus 0x7D50C000); BT_ON is
+  `shutdown-gpios` on the `brcmstb-gpio` block (pin 29); the pin controller and the system timer
+  are found by `compatible` among the children of `soc`.
+- `mailbox.resource` is not used. The board revision comes from `/system` `linux,revision`.
+- UART or power line without an address → `BTERR_HWFAIL`. `hw_dt_log_bcm2712()` then logs either
+  that `/emu68/bcm2712-mmio` is missing, or the windows and the `soc` base, which is what is needed
+  to see why the address was not covered.
+
+### 23.2 UART
+
+`hw_uart.c`, `hw_pio.c` and `hw_irq.c` reach the registers through `hw.u`, a `struct HWUartOps`
+(`hw_private.h`) chosen by SoC in `hw_init()`. The line mode is `hw.umode` (`HW_UM_*`). Where the
+sections above name PL011 registers (`CR`, `IMSC`, `ICR`, `FR`), that is what `hw_pl011.c` does
+with the operation. Only the DMA back end writes PL011 registers directly.
+
+The 16550 has 32-byte FIFOs, automatic RTS/CTS (`MCR.AFE`) and a fixed clock from the device tree
+(96 MHz): 3, 2, 1.5 and 1 Mbaud and 460800 are exact, 921600 is out of tolerance. Interrupts come
+through the GIC (id 308), polling is the fallback, there is no DMA.
+
+### 23.3 Pins
+
+GPIO 24..27 carry RTS, CTS, TXD, RXD. The C0 and D0 steppings place the mux and pull fields in
+different registers and the device tree may name the wrong stepping, so `hw_bcm2712_init()` checks
+the layout on the Wi-Fi SDIO pins 30 and 31, which the firmware leaves on `sd2`.
+`tools/btprobecm5.c` (`C:BTProbeCM5`, built but not installed) prints this hardware for testers.

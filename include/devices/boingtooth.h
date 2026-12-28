@@ -376,7 +376,7 @@ struct BTInfo {
     UBYTE bi_ScanMode;         /*  10 BTSCAN_*                              */
     UBYTE bi_Transport;        /*  11 BTTRF_*                               */
     ULONG bi_Baud;             /*  12 current UART speed                    */
-    ULONG bi_UartClock;        /*  16 PL011 clock, Hz                       */
+    ULONG bi_UartClock;        /*  16 UART clock, Hz                        */
     UBYTE bi_Addr[6];          /*  20 controller address                    */
     UBYTE bi_AddrSource;       /*  26 BTADDRSRC_*                           */
     UBYTE bi_PowerPin;         /*  27 expander pin, 0xFF unknown            */
@@ -391,7 +391,7 @@ struct BTInfo {
     UWORD bi_LmpSubversion;    /*  40 identifies the chip                   */
     UWORD bi_Manufacturer;     /*  42 company id                            */
     ULONG bi_PeriphBase;       /*  44 CPU address of the peripherals        */
-    ULONG bi_UartBase;         /*  48 CPU address of the PL011              */
+    ULONG bi_UartBase;         /*  48 CPU address of the Bluetooth UART     */
     UBYTE bi_Paired;           /*  52 paired devices                        */
     UBYTE bi_MaxConnections;   /*  53                                       */
     UBYTE bi_Snoop;            /*  54 HCI snoop active                      */

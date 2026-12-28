@@ -71,6 +71,8 @@ on Pi 4, `gic400.library` for interrupts.
 | Pi 3B+ | BCM4345C0 | `BCM4345C0.hcd` | verified |
 | Pi 4B | BCM4345C0 | `BCM4345C0.hcd` | very likely |
 | CM4 wireless | as Pi 4 | as Pi 4 | CM4 without wireless has no Bluetooth |
+| CM5 Lite wireless | BCM4345C0 | `BCM4345C0.hcd` | reported in issue #6; experimental (P1 §23) |
+| Pi 5, CM5, Pi 500 | probably as the CM5 Lite | `BCM4345C0.hcd` | to verify; experimental (P1 §23) |
 
 The firmware is chosen at run time: after `HCI_Reset`, `HCI_Read_Local_Version` returns the LMP
 subversion that identifies the chip (0x2209 = 43430A1, 0x410C = 43430B0, 0x6119 = 4345C0).
@@ -200,7 +202,7 @@ Design rules so the code is not tied to the 3A+:
 2. **The chip identifies itself:** `HCI_Read_Local_Version` after reset picks the `.hcd`. The chip is
    never inferred from the Pi model.
 3. **Interrupt method by SoC (D16):** BCM2837 (Pi 3, Zero 2 W) → legacy ARM interrupt controller;
-   BCM2711 (Pi 4, CM4) → GIC-400 via `gic400.library`. Polling is always available as the fallback,
+   BCM2711 (Pi 4, CM4) and BCM2712 (Pi 5 family, experimental) → GIC-400 via `gic400.library`. Polling is always available as the fallback,
    so everything must also work without interrupts.
 4. **Pi 3 / Pi 4 differences in one place:** GPIO pulls (`GPPUD` vs `GPIO_PUP_PDN_CNTRL_REGn`), UART
    clock and DMA addressing, behind a small set of functions.
